@@ -343,3 +343,12 @@ html,body{background:#fff!important}
 .exam-detail-other{color:#8a5a1f!important}
 .exam-delete-scope input[type=radio]{width:18px;height:18px;min-height:0;margin:0;flex:none;padding:0;accent-color:var(--purple)}.exam-delete-scope .check{justify-content:flex-start;text-align:left}
 .import-fix-table td{vertical-align:middle}.import-fix-table td select,.import-fix-table td input:not([type=checkbox]){margin:0;min-width:170px}.import-fix-message{min-width:260px;max-width:420px;font-size:12px}
+/* MEU CRONOGRAMA: CADASTRO SIMPLES DE ALUNOS */
+.simple-accounts-panel textarea{width:100%;min-height:7rem;font:inherit}
+.simple-acc-table{max-height:420px;overflow:auto;margin:.75rem 0}
+.simple-acc-table table{width:100%;border-collapse:collapse;font-size:.9rem}
+.simple-acc-table th,.simple-acc-table td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+.simple-acc-table thead th{position:sticky;top:0;background:var(--paper)}
+.simple-acc-conflict td{background:var(--rose)}
+.simple-acc-new td:last-child{color:#1d6b4a;font-weight:600}
+.simple-acc-existing td,.simple-acc-duplicate td{color:var(--muted)}

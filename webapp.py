@@ -3,7 +3,7 @@ Senhas PBKDF2, sessões opacas, CSRF, autorização por conta, bloqueio de tenta
 repetidas e gravação transacional com controle de versão. Sem telemetria.
 """
 from __future__ import annotations
-import contextlib, csv, hashlib, hmac, html, io, json, logging, os, re, secrets, sqlite3, threading, time
+import base64, contextlib, csv, hashlib, hmac, html, io, json, logging, os, re, secrets, sqlite3, threading, time
 from http.cookies import SimpleCookie
 from http import HTTPStatus
 from pathlib import Path
@@ -297,6 +297,213 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password):
     }
 
 
+# === MEU CRONOGRAMA: CADASTRO SIMPLES DE ALUNOS (NOME + MATRÍCULA) ===
+# Só cria o acesso: login primeironome.ultimonome.matricula e senha provisória.
+# Não lê simulado, respostas nem relatórios.
+SIMPLE_NAME_HEADERS = {'nome', 'nome do aluno', 'nome completo', 'aluno', 'estudante'}
+SIMPLE_ID_HEADERS = {'matricula', 'n matricula', 'no matricula', 'numero da matricula', 'numero de matricula', 'ra', 'codigo', 'codigo do aluno'}
+SIMPLE_MAX_ROWS = 2000
+
+
+def _simple_ascii(value):
+    import unicodedata
+    text = unicodedata.normalize('NFKD', str(value or ''))
+    return ''.join(ch for ch in text if not unicodedata.combining(ch)).lower()
+
+
+def _simple_matricula(value):
+    if isinstance(value, bool):
+        return ''
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = str(value or '').strip()
+    if re.fullmatch(r'\d+\.0+', text):
+        text = text.split('.')[0]
+    return re.sub(r'[^a-z0-9]+', '', _simple_ascii(text))
+
+
+def simple_student_login(name, matricula):
+    """primeironome.ultimonome.matricula, sem acentos, com no máximo 40 caracteres."""
+    parts = re.findall(r'[a-z0-9]+', _simple_ascii(name))
+    if len(parts) < 2:
+        raise ValueError('Informe nome e sobrenome.')
+    mat = _simple_matricula(matricula)
+    if not mat:
+        raise ValueError('Matrícula ausente.')
+    if not re.search(r'\d', mat):
+        raise ValueError('Matrícula inválida: precisa ter números.')
+    if len(mat) > 20:
+        raise ValueError('Matrícula com mais de 20 caracteres.')
+    first, last = parts[0], parts[-1]
+    room = 40 - len(mat) - 2
+    if len(first) + len(last) > room:
+        last = last[:max(room - len(first), room // 2)]
+        first = first[:room - len(last)]
+    return username(f'{first}.{last}.{mat}')
+
+
+def simple_student_rows(data):
+    """Lê a lista de alunos de um .xlsx/.csv (colunas Nome e Matrícula) ou de texto colado."""
+    rows = []
+    text = data.get('text')
+    if isinstance(text, str) and text.strip():
+        if len(text) > 400_000:
+            raise ValueError('Lista muito longa. Divida em partes menores.')
+        for line in text.splitlines():
+            if not line.strip():
+                rows.append([])
+                continue
+            cells = re.split(r'\t|;', line)
+            if len(cells) == 1:
+                cells = line.rsplit(',', 1) if ',' in line else line.strip().rsplit(' ', 1)
+                if len(cells) == 2 and not re.search(r'\d', cells[1]) and ',' not in line:
+                    cells = [line]
+            rows.append([cell.strip() for cell in cells])
+    elif data.get('file'):
+        try:
+            blob = base64.b64decode(data.get('file', ''), validate=True)
+        except (ValueError, TypeError):
+            raise ValueError('Arquivo inválido.')
+        filename = str(data.get('filename', ''))[:200]
+        rows, _, _, _ = PERF.load_matrix(filename, blob, '')
+    else:
+        raise ValueError('Envie a planilha ou cole a lista de alunos.')
+
+    name_col, id_col, start = 0, 1, 0
+    for index, row in enumerate(rows[:10]):
+        headers = [_bulk_normalize_name(cell) for cell in row]
+        names = [i for i, h in enumerate(headers) if h in SIMPLE_NAME_HEADERS]
+        ids = [i for i, h in enumerate(headers) if h in SIMPLE_ID_HEADERS]
+        if names and ids:
+            name_col, id_col, start = names[0], ids[0], index + 1
+            break
+        if names or ids:
+            raise ValueError('A planilha precisa das colunas Nome e Matrícula.')
+
+    students = []
+    for index, row in enumerate(rows[start:], start=start + 1):
+        cells = list(row) + ['', '']
+        name = ' '.join(str(cells[name_col] if cells[name_col] is not None else '').split())
+        raw_id = cells[id_col]
+        if not name and not str(raw_id or '').strip():
+            continue
+        students.append({'line': index, 'name': name[:150], 'matricula': _simple_matricula(raw_id)})
+    if not students:
+        raise ValueError('Nenhum aluno encontrado. Use as colunas Nome e Matrícula.')
+    if len(students) > SIMPLE_MAX_ROWS:
+        raise ValueError(f'Envie até {SIMPLE_MAX_ROWS} alunos por vez.')
+    return students
+
+
+def simple_student_preview(app, c, user, students):
+    """Confere a lista sem gravar nada: login de cada aluno e o que vai acontecer."""
+    if user.get('role') not in ('master', 'coordenador'):
+        raise PermissionError('Cadastro de alunos reservado ao Master e à coordenação.')
+    academic_year_schema(app, c)
+    year = _academic_year_active(app, c, user['id'])
+    accounts = app.db.execute(
+        c,
+        'SELECT u.id,u.username,u.name,u.role,u.active,u.created_at,y.active_year FROM hmay_users u '
+        'LEFT JOIN hmay_academic_year y ON y.user_id=u.id'
+    ).fetchall()
+    by_login = {str(row['username']).lower(): row for row in accounts}
+    same_year_names = {}
+    for row in accounts:
+        if row['role'] in ('user', 'aluno'):
+            active_year = row['active_year'] or int(str(row['created_at'])[:4])
+            if int(active_year) == year:
+                same_year_names.setdefault(_bulk_normalize_name(row['name']), []).append(row)
+
+    items = []
+    seen_logins = {}
+    seen_ids = {}
+    for student in students:
+        item = {'line': student.get('line'), 'name': student.get('name', ''), 'matricula': student.get('matricula', ''), 'login': '', 'status': 'new', 'reason': ''}
+        items.append(item)
+        name = item['name']
+        if not 1 < len(name) <= 150:
+            item.update(status='conflict', reason='Nome ausente ou inválido.')
+            continue
+        try:
+            login = simple_student_login(name, item['matricula'])
+        except ValueError as exc:
+            item.update(status='conflict', reason=str(exc))
+            continue
+        item['login'] = login
+        normalized = _bulk_normalize_name(name)
+        if login in seen_logins:
+            item.update(status='duplicate', reason=f'Repetido na lista (linha {seen_logins[login]}).')
+            continue
+        if item['matricula'] in seen_ids:
+            item.update(status='conflict', reason=f'Matrícula repetida na lista (linha {seen_ids[item["matricula"]]}).')
+            continue
+        seen_logins[login] = item['line']
+        seen_ids[item['matricula']] = item['line']
+        found = by_login.get(login)
+        if found:
+            if found['role'] in ('user', 'aluno') and _bulk_normalize_name(found['name']) == normalized:
+                item.update(status='existing', reason='Já cadastrado.', id=found['id'])
+            elif found['role'] == 'deleted':
+                item.update(status='conflict', reason=f'O login {login} pertence a um cadastro excluído.')
+            else:
+                item.update(status='conflict', reason=f'O login {login} já é usado por {found["name"]}.')
+            continue
+        twins = same_year_names.get(normalized, [])
+        if twins:
+            logins = ', '.join(str(row['username']) for row in twins[:3])
+            item.update(status='conflict', reason=f'Já existe aluno com esse nome em {year} (login {logins}). Confira se é a mesma pessoa.')
+            continue
+    summary = {key: sum(1 for item in items if item['status'] == key) for key in ('new', 'existing', 'duplicate', 'conflict')}
+    summary['rows'] = len(items)
+    return {'items': items, 'summary': summary, 'academicYear': year}
+
+
+def simple_create_student_accounts(app, c, user, students, provisional_password):
+    password_digest = password_hash(valid_password(provisional_password))
+    if not isinstance(students, list) or not students:
+        raise ValueError('Nenhum aluno para cadastrar.')
+    if len(students) > 50:
+        raise ValueError('Envie no máximo 50 alunos por vez.')
+    clean = [{'line': s.get('line'), 'name': ' '.join(str(s.get('name') or '').split())[:150],
+              'matricula': _simple_matricula(s.get('matricula'))} for s in students if isinstance(s, dict)]
+    preview = simple_student_preview(app, c, user, clean)
+    year = preview['academicYear']
+    count = int(app.db.execute(c, "SELECT COUNT(*) AS n FROM hmay_users WHERE role<>'deleted'").fetchone()['n'])
+    created, existing, conflicts = [], [], []
+    for item in preview['items']:
+        if item['status'] == 'existing':
+            existing.append({'name': item['name'], 'username': item['login'], 'id': item.get('id')})
+            continue
+        if item['status'] != 'new':
+            if item['status'] == 'conflict':
+                conflicts.append({'name': item['name'] or '(sem nome)', 'reason': item['reason']})
+            continue
+        if count >= 10000:
+            conflicts.append({'name': item['name'], 'reason': 'Limite de 10.000 contas atingido.'})
+            continue
+        target_id = P.uid()
+        stamp = P.now().isoformat()
+        inserted = app.db.execute(
+            c,
+            'INSERT INTO hmay_users(id,username,name,password,role,active,must_change,created_at) '
+            'VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING',
+            (target_id, item['login'], item['name'], password_digest, 'aluno', 1, 1, stamp),
+        )
+        if inserted.rowcount != 1:
+            conflicts.append({'name': item['name'], 'reason': f'O login {item["login"]} passou a ser usado por outra conta.'})
+            continue
+        app.db.execute(c, 'INSERT INTO hmay_state(user_id,profile,version,updated_at) VALUES (?,?,?,?)',
+                       (target_id, encode(P.default_profile(item['name'], target_id)), 1, stamp))
+        set_student_creation_year(app, c, user['id'], target_id)
+        app.event(c, user, target_id, 'account_created_simple')
+        PROVISIONAL.start(app, c, target_id, user.get('id'))
+        created.append({'name': item['name'], 'username': item['login'], 'matricula': item['matricula'], 'id': target_id,
+                        'historyCandidates': HISTORY.candidates(app, c, item['name'], year - 1)})
+        count += 1
+    return {'created': created, 'existing': existing, 'conflicts': conflicts, 'historyYear': year - 1,
+            'summary': {'created': len(created), 'existing': len(existing), 'conflicts': len(conflicts)}}
+
+
 
 # === MEU CRONOGRAMA: CICLOS DE ANO LETIVO V1 ===
 def academic_year_schema(app,c):
@@ -531,7 +738,7 @@ class App:
         path=e.get('PATH_INFO','/');method=e.get('REQUEST_METHOD','GET').upper()
         if method not in ('GET','POST'):raise HTTPError(405,'Método não permitido.')
         if path.startswith('/static/'):
-            allowed={'app.js':'application/javascript; charset=utf-8','import_fixes.js':'application/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','login.js':'application/javascript; charset=utf-8','performance.js':'application/javascript; charset=utf-8','adaptive.js':'application/javascript; charset=utf-8','selective.js':'application/javascript; charset=utf-8','import_wizard.js':'application/javascript; charset=utf-8','area_tabs.js':'application/javascript; charset=utf-8','coordinator_accounts.js':'application/javascript; charset=utf-8','routine_entries.js':'application/javascript; charset=utf-8','two_tab.js':'application/javascript; charset=utf-8','result_export.js':'application/javascript; charset=utf-8','result_import.js':'application/javascript; charset=utf-8','bulk_accounts_panel.js':'application/javascript; charset=utf-8','return_to_owner.js':'application/javascript; charset=utf-8','student_summary.js':'application/javascript; charset=utf-8','tri_scores.js':'application/javascript; charset=utf-8','study_schedule.js':'application/javascript; charset=utf-8','schedule_admin_refinement.js':'application/javascript; charset=utf-8','student_guidance.js':'application/javascript; charset=utf-8','review_table_page.js':'application/javascript; charset=utf-8','review_history.js':'application/javascript; charset=utf-8','review_calendar_table.js':'application/javascript; charset=utf-8','discipline_colors.js':'application/javascript; charset=utf-8','responsive_ui_refinement.js':'application/javascript; charset=utf-8','use_guide.js':'application/javascript; charset=utf-8','provisional_renewal.js':'application/javascript; charset=utf-8','student_view_v2.js':'application/javascript; charset=utf-8','motor_profiles.js':'application/javascript; charset=utf-8','school_reports.js':'application/javascript; charset=utf-8','disciplines_catalog.js':'application/javascript; charset=utf-8','enem_items.js':'application/javascript; charset=utf-8','onboarding.js':'application/javascript; charset=utf-8','csp_style_shim.js':'application/javascript; charset=utf-8','qi_extras.css':'text/css; charset=utf-8','academic_year.js':'application/javascript; charset=utf-8','qi-logo.svg':'image/svg+xml; charset=utf-8','model_data.js':'application/javascript; charset=utf-8','icon.svg':'image/svg+xml','manifest.webmanifest':'application/manifest+json'}
+            allowed={'app.js':'application/javascript; charset=utf-8','import_fixes.js':'application/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','login.js':'application/javascript; charset=utf-8','performance.js':'application/javascript; charset=utf-8','adaptive.js':'application/javascript; charset=utf-8','selective.js':'application/javascript; charset=utf-8','import_wizard.js':'application/javascript; charset=utf-8','area_tabs.js':'application/javascript; charset=utf-8','coordinator_accounts.js':'application/javascript; charset=utf-8','routine_entries.js':'application/javascript; charset=utf-8','two_tab.js':'application/javascript; charset=utf-8','result_export.js':'application/javascript; charset=utf-8','result_import.js':'application/javascript; charset=utf-8','bulk_accounts_panel.js':'application/javascript; charset=utf-8','simple_accounts_panel.js':'application/javascript; charset=utf-8','return_to_owner.js':'application/javascript; charset=utf-8','student_summary.js':'application/javascript; charset=utf-8','tri_scores.js':'application/javascript; charset=utf-8','study_schedule.js':'application/javascript; charset=utf-8','schedule_admin_refinement.js':'application/javascript; charset=utf-8','student_guidance.js':'application/javascript; charset=utf-8','review_table_page.js':'application/javascript; charset=utf-8','review_history.js':'application/javascript; charset=utf-8','review_calendar_table.js':'application/javascript; charset=utf-8','discipline_colors.js':'application/javascript; charset=utf-8','responsive_ui_refinement.js':'application/javascript; charset=utf-8','use_guide.js':'application/javascript; charset=utf-8','provisional_renewal.js':'application/javascript; charset=utf-8','student_view_v2.js':'application/javascript; charset=utf-8','motor_profiles.js':'application/javascript; charset=utf-8','school_reports.js':'application/javascript; charset=utf-8','disciplines_catalog.js':'application/javascript; charset=utf-8','enem_items.js':'application/javascript; charset=utf-8','onboarding.js':'application/javascript; charset=utf-8','csp_style_shim.js':'application/javascript; charset=utf-8','qi_extras.css':'text/css; charset=utf-8','academic_year.js':'application/javascript; charset=utf-8','qi-logo.svg':'image/svg+xml; charset=utf-8','model_data.js':'application/javascript; charset=utf-8','icon.svg':'image/svg+xml','manifest.webmanifest':'application/manifest+json'}
             name=path[len('/static/'):]
             if method!='GET' or name not in allowed:raise HTTPError(404,'Arquivo não encontrado.')
             return self.reply(start,200,(BASE/'static'/name).read_bytes(),allowed[name])
@@ -676,6 +883,13 @@ class App:
                     'done': next_offset >= len(all_students),
                 }
                 return self.reply(start,200,result)
+            if path in ('/api/accounts/simple-preview','/api/accounts/simple-create'):
+                if user['role'] not in ('master','coordenador'):
+                    raise HTTPError(403,'Cadastro de alunos reservado ao Master e à coordenação.')
+                if method!='POST':raise HTTPError(405,'Use o botão de cadastro de alunos.')
+                if path=='/api/accounts/simple-preview':
+                    return self.reply(start,200,simple_student_preview(self,c,user,simple_student_rows(data)))
+                return self.reply(start,200,simple_create_student_accounts(self,c,user,data.get('students'),data.get('password')))
             if path=='/api/academic-year':
                 if method!='GET':raise HTTPError(405,'Use consulta GET.')
                 target_id=query.get('user',[user['id']])[0]
