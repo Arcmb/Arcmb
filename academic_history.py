@@ -30,6 +30,30 @@ def search(app,c,term,year,target):
     return [{'id':r['id'],'name':r['name'],'date':r['applied_on'],'activity':r['activity'],
              'reference':r['source_id'][:8] if r['role']=='deleted' else r['username']} for r in rows]
 
+def search_accounts(app,c,term,year,target,source=None):
+    """Uma linha por cadastro do ano anterior (com quantos resultados tem), não uma por simulado."""
+    term=str(term or '').strip()
+    if not term and not source:return []
+    args=[f'{year}-%',target]
+    where="u.id<>? AND u.role IN ('user','aluno','deleted')"
+    if source:
+        where+=' AND u.id=?';args.append(source)
+    else:
+        pattern='%'+term.lower().replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+        where+=" AND (lower(u.name) LIKE ? ESCAPE '!' OR lower(u.username) LIKE ? ESCAPE '!')";args+=[pattern,pattern]
+    rows=app.db.execute(c,'''SELECT u.id,u.name,u.username,u.role,COUNT(p.id) AS results,
+        MIN(p.applied_on) AS first_date,MAX(p.applied_on) AS last_date
+        FROM hmay_users u JOIN hmay_performance p ON p.user_id=u.id AND p.applied_on LIKE ?
+        WHERE '''+where+''' GROUP BY u.id,u.name,u.username,u.role ORDER BY u.name,u.username LIMIT 51''',tuple(args)).fetchall()
+    return [{'id':r['id'],'name':r['name'],'reference':r['id'][:8] if r['role']=='deleted' else r['username'],
+             'results':int(r['results']),'firstDate':r['first_date'],'lastDate':r['last_date']} for r in rows]
+
+def linked_accounts(app,c,target,year):
+    schema(app,c)
+    rows=app.db.execute(c,'''SELECT DISTINCT u.id,u.name,u.username,u.role FROM hmay_history_links h
+        JOIN hmay_users u ON u.id=h.source_id WHERE h.target_id=? AND h.year=? ORDER BY u.name''',(target,year)).fetchall()
+    return [{'id':r['id'],'name':r['name'],'reference':r['id'][:8] if r['role']=='deleted' else r['username']} for r in rows]
+
 def link(app,c,user,target,year,source,result=''):
     if source==target:raise ValueError('Este resultado já pertence ao aluno.')
     schema(app,c)

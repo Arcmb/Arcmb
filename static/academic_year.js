@@ -80,4 +80,67 @@
   }
   statusCache.delete(contextId());comparisonCache.delete(contextId());toast('Ano '+selected+' ativado.');location.reload();
  };
+
+ // --- Ano da gestão: só para mim ou para todos os alunos (aluno não ativa ano) ---
+ function ownYearPanel(d){
+  const years=(d.selectableYears||[d.activeYear]).map(Number).sort((a,b)=>a-b);
+  const options=years.map(y=>'<option value="'+y+'" '+(y===Number(d.activeYear)?'selected':'')+'>'+y+(y===Number(d.activeYear)?' — ativo para você':'')+'</option>').join('');
+  return '<section class="card academic-year-card"><div class="page-head"><div><p class="eyebrow">ANO LETIVO</p><h2>Ano letivo em exibição</h2><p>Você está vendo <strong>'+esc(d.activeYear)+'</strong>. Os alunos e simulados mostrados são desse ano; o ano anterior aparece só como média.</p></div>'+button('Atualizar','academic-year-refresh','secondary')+'</div>'+
+   '<div class="academic-year-control"><label>Ano letivo<select id="academic-year-select">'+options+'</select></label>'+button('Ativar só para mim','academic-year-self','secondary')+button('Ativar para todos os alunos','academic-year-all','primary')+'</div>'+
+   '<p id="academic-year-all-status" class="micro" role="status" aria-live="polite"></p>'+
+   '<div class="notice"><strong>Como funciona:</strong><p><strong>Só para mim</strong> troca apenas o ano que você vê (por exemplo, para consultar as aplicações do ano passado). Nada muda para os alunos.</p><p><strong>Para todos os alunos</strong> ativa o ano em todas as contas de aluno ativas e na sua. Aluno que ainda está em ano anterior começa um ciclo novo; a rotina antiga fica guardada no ciclo anterior. O aluno não pode trocar o ano.</p></div></section>';
+ }
+ const baseYearPanel=yearPanel;
+ yearPanel=function(){
+  const key=contextId(),d=statusCache.get(key);
+  if(canManage()&&d&&!d.error&&d.ownAccount)return ownYearPanel(d);
+  return baseYearPanel();
+ };
+ function afterYearChange(message){
+  statusCache.clear();comparisonCache.clear();
+  if(typeof studentSummaryCache!=='undefined')studentSummaryCache.clear();
+  toast(message);location.reload();
+ }
+ acts['academic-year-self']=async()=>{
+  const selected=Number(document.getElementById('academic-year-select')?.value||0);
+  if(!selected)throw new Error('Escolha o ano.');
+  await api('/api/academic-year/self',{year:selected});
+  afterYearChange('Ano '+selected+' ativado só para você.');
+ };
+ acts['academic-year-all']=async el=>{
+  const selected=Number(document.getElementById('academic-year-select')?.value||0);
+  if(!selected)throw new Error('Escolha o ano.');
+  if(!confirm('Ativar '+selected+' para TODOS os alunos ativos e para você?\n\nAlunos que ainda estão em ano anterior começam um ciclo novo em '+selected+' (a rotina atual fica guardada no ciclo antigo).'))return;
+  const info=document.getElementById('academic-year-all-status');el.disabled=true;
+  let offset=0,total={opened:0,switched:0,unchanged:0,skipped:0};
+  try{
+   for(;;){
+    const part=await api('/api/academic-year/all',{year:selected,offset});
+    for(const k of Object.keys(total))total[k]+=part[k]||0;
+    offset=part.nextOffset;
+    if(info)info.textContent='Ativando… '+offset+'/'+part.total+' aluno(s).';
+    if(part.done)break;
+   }
+  }finally{el.disabled=false;}
+  afterYearChange(selected+' ativado: '+total.opened+' ciclo(s) novo(s), '+total.switched+' alternado(s), '+total.unchanged+' já estavam no ano'+(total.skipped?', '+total.skipped+' sem ciclo nesse ano':'')+'.');
+ };
+
+ // --- Média do ano anterior no perfil do aluno ---
+ const fmt=(v,d=1)=>v===null||v===undefined?'—':Number(v).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+ function previousYearCard(d){
+  const p=d&&!d.error?d.previousYear:null;
+  if(!p)return '';
+  const linked=(p.linkedAccounts||[]).map(x=>esc(x.name)+' ('+esc(x.reference||x.username||'')+')').join(', ');
+  if(!p.simulations)return linked?'<section class="card previous-year-card"><p class="eyebrow">ANO ANTERIOR</p><h2>Média de '+p.year+'</h2><div class="notice">Cadastro de '+p.year+' vinculado ('+linked+'), mas sem simulados com mapa de questões nesse ano.</div></section>':'';
+  const t=p.tri||{};
+  const tri=[['Linguagens','lc'],['Humanas','ch'],['Natureza','cn'],['Matemática','mt'],['Redação','redaction']].map(([n,k])=>'<tr><td>'+n+'</td><td>'+fmt(t[k])+'</td></tr>').join('');
+  const tct=(p.areas||[]).map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+a.correct+'/'+a.marked+'</td><td>'+fmt(a.accuracy)+'%</td></tr>').join('');
+  return '<section class="card previous-year-card"><p class="eyebrow">ANO ANTERIOR</p><h2>Média de '+p.year+'</h2><p class="micro">Resumo de '+p.simulations+' simulado(s) de '+p.year+'. As atividades desse ano não entram na lista de '+(p.year+1)+'.'+(linked?' Vinculado: '+linked+'.':'')+'</p>'+
+   '<div class="stats"><div class="stat"><strong>'+fmt(t.general)+'</strong><span>média TRI geral '+p.year+'</span></div><div class="stat"><strong>'+fmt(p.accuracy)+'%</strong><span>acertos (TCT) em '+p.year+'</span></div><div class="stat"><strong>'+fmt(t.redaction,0)+'</strong><span>média de redação '+p.year+'</span></div></div>'+
+   '<div class="table-wrap"><table><thead><tr><th>Área</th><th>Média TRI '+p.year+'</th></tr></thead><tbody>'+tri+'</tbody></table></div>'+
+   (tct?'<div class="table-wrap"><table><thead><tr><th>Área</th><th>Acertos</th><th>Média TCT '+p.year+'</th></tr></thead><tbody>'+tct+'</tbody></table></div>':'')+'</section>';
+ }
+ const summaryFor=()=>typeof studentSummaryCache!=='undefined'&&typeof studentSummaryTarget==='function'?studentSummaryCache.get(studentSummaryTarget()):null;
+ if(typeof studentHomeDashboard==='function'){const base=studentHomeDashboard;studentHomeDashboard=function(){return base()+previousYearCard(summaryFor());};}
+ if(typeof studentSummaryPanel==='function'){const base=studentSummaryPanel;studentSummaryPanel=function(){return base()+previousYearCard(summaryFor());};}
 })();

@@ -352,3 +352,7 @@ html,body{background:#fff!important}
 .simple-acc-conflict td{background:var(--rose)}
 .simple-acc-new td:last-child{color:#1d6b4a;font-weight:600}
 .simple-acc-existing td,.simple-acc-duplicate td{color:var(--muted)}
+.simple-acc-link td:last-child{color:#1f5a8a;font-weight:600}
+.simple-acc-cancel td:last-child{color:#9a3b12;font-weight:600}
+.simple-acc-rules{margin:.25rem 0 .75rem;padding-left:1.2rem}
+.simple-acc-rules li{margin:.2rem 0}

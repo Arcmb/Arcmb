@@ -75,12 +75,13 @@ const isStudentAccount=a=>a.role==='user'||a.role==='aluno';
 function directoryRow(a){
  const attributes=`data-id="${esc(a.id)}"`;
   const history=isStudentAccount(a)&&a.registeredForYear!==false&&(!a.activeAcademicYear||a.activeAcademicYear===accountAcademicYear)?button('Vincular resultado de '+(accountAcademicYear-1),'link-old-result','secondary',attributes):'';
-  if(ME.role==='coordenador')return `<div class="item"><div><strong>${esc(a.name)}</strong><p>${esc(a.username)}</p></div>${history}${button('Abrir e ajustar rotina','open-account','primary',attributes)}</div>`;
+  const turmas=isStudentAccount(a)&&(a.turmas||[]).length?' · Turmas: '+esc(a.turmas.join(', ')):'';
+  if(ME.role==='coordenador')return `<div class="item"><div><strong>${esc(a.name)}</strong><p>${esc(a.username)}${turmas}</p></div>${history}${button('Abrir e ajustar rotina','open-account','primary',attributes)}</div>`;
   const historical=isStudentAccount(a)&&!a.registeredForYear;
   const enroll=historical&&a.active&&a.activeAcademicYear<accountAcademicYear
    ?button('Matricular em '+accountAcademicYear,'enroll-account','primary',attributes):'';
   return `<div data-directory-role="${esc(isStudentAccount(a)?'aluno':a.role)}" data-directory-name="${esc(a.name+' '+a.username)}"><div class="item"><div class="item-main"><strong>${esc(a.name)} ${tag(roleLabel(a.role))}</strong>
-  <p>Login: ${esc(a.username)} · ${a.active?'Ativo':'Desativado'} · ${!a.passwordSet?'Senha inicial ainda não definida':a.must_change?'Troca de senha obrigatória':'Senha definida'}${historical?' · Fora da lista de '+accountAcademicYear:''}</p></div>
+  <p>Login: ${esc(a.username)} · ${a.active?'Ativo':'Desativado'} · ${!a.passwordSet?'Senha inicial ainda não definida':a.must_change?'Troca de senha obrigatória':'Senha definida'}${turmas}${historical?' · Fora da lista de '+accountAcademicYear:''}</p></div>
   <div class="item-actions">${history}${enroll}${historical?'':button('Abrir rotina','open-account','primary',attributes)}${button('Editar acesso','edit-account','secondary',attributes)}${button(a.id===ME.id?'Minha senha':'Redefinir senha','directory-password','secondary',attributes)}</div></div></div>`;
 
 }
@@ -93,7 +94,7 @@ function directoryResults(){
   if(!all&&!isStudentAccount(a))return false;
   if(a.registeredForYear===false&&!(all&&directoryHistory))return false;
   if(all&&directoryRole&&(isStudentAccount(a)?'aluno':a.role)!==directoryRole)return false;
-  return normalize(a.name+' '+a.username).includes(term);
+  return normalize(a.name+' '+a.username+' '+(a.turmas||[]).join(' ')).includes(term);
  });
  const size=20,pages=Math.max(1,Math.ceil(matches.length/size));
  directoryPage=Math.max(0,Math.min(directoryPage,pages-1));
@@ -182,21 +183,27 @@ const acts={
  'link-old-result':e=>{
   const student=accounts.find(a=>a.id===e.dataset.id);
   const year=accountAcademicYear-1;
-  const body=`<p>Aluno de ${accountAcademicYear}: <strong>${esc(student.name)}</strong> (${esc(student.username)})</p><label>Pesquisar por nome, login ou atividade de ${year}<input id="history-query" maxlength="150"></label><button type="button" data-act="search-old-results" data-id="${esc(student.id)}">Pesquisar</button><p id="history-count" aria-live="polite"></p><label>Resultado<select required name="result" id="history-results"><option value="">Selecione um resultado</option></select></label>`;
-  modalForm('Vincular resultado de '+year,body,async(form,d)=>{
-   await api('/api/history/link',{target:student.id,result:d.result,year});
-   document.dispatchEvent(new Event('history-linked'));toast('Resultado vinculado à atividade inicial.');
-  },'Confirmar vínculo');
+  const body=`<p>Aluno de ${accountAcademicYear}: <strong>${esc(student.name)}</strong> (${esc(student.username)})</p><p class="micro">Escolha o cadastro do aluno em ${year}. Todos os resultados desse cadastro passam a compor a média do ano anterior no perfil.</p><p id="history-linked" class="micro"></p><label>Pesquisar por nome ou login de ${year}<input id="history-query" maxlength="150" value="${esc(student.name)}"></label><button type="button" data-act="search-old-results" data-id="${esc(student.id)}">Pesquisar</button><p id="history-count" aria-live="polite"></p><label>Cadastro de ${year}<select required name="source" id="history-results"><option value="">Selecione o cadastro</option></select></label>`;
+  modalForm('Vincular resultados de '+year,body,async(form,d)=>{
+   await api('/api/history/link',{target:student.id,source:d.source,year});
+   if(typeof studentSummaryCache!=='undefined')studentSummaryCache.delete(student.id);
+   document.dispatchEvent(new Event('history-linked'));toast('Resultados de '+year+' vinculados ao aluno.');
+  },'Vincular todos os resultados');
+  queueMicrotask(()=>document.querySelector('[data-act="search-old-results"]')?.click());
  },
  'search-old-results':async e=>{
   const term=document.getElementById('history-query').value.trim();
-  if(!term)throw new Error('Informe o nome, login ou atividade.');
+  if(!term)throw new Error('Informe o nome ou o login.');
   const select=document.getElementById('history-results');
-  select.replaceChildren(new Option('Selecione um resultado',''));
+  select.replaceChildren(new Option('Selecione o cadastro',''));
   const response=await api('/api/history/search?target='+encodeURIComponent(e.dataset.id)+'&q='+encodeURIComponent(term));
   if(!select.isConnected)return;
-  for(const row of response.results.slice(0,50))select.add(new Option(row.name+' ('+row.reference+') · '+row.activity+' · '+row.date,row.id));
-  document.getElementById('history-count').textContent=response.results.length>50?'Exibindo 50 resultados. Refine a pesquisa.':response.results.length+' resultado(s) encontrado(s).';
+  const accountsFound=response.accounts||[];
+  for(const row of accountsFound.slice(0,50))select.add(new Option(row.name+' ('+row.reference+') · '+row.results+' resultado(s) de '+response.year,row.id));
+  if(accountsFound.length===1)select.value=accountsFound[0].id;
+  const linked=response.linked||[];
+  document.getElementById('history-linked').textContent=linked.length?'Já vinculado: '+linked.map(x=>x.name+' ('+x.reference+')').join(', ')+'.':'';
+  document.getElementById('history-count').textContent=accountsFound.length>50?'Exibindo 50 cadastros. Refine a pesquisa.':accountsFound.length?accountsFound.length+' cadastro(s) encontrado(s).':'Nenhum cadastro de '+response.year+' com resultados para essa pesquisa.';
  },
  'delete-account':async e=>{
   const account=accounts.find(a=>a.id===e.dataset.id);

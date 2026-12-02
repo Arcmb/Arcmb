@@ -298,11 +298,13 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password):
 
 
 # === MEU CRONOGRAMA: CADASTRO SIMPLES DE ALUNOS (NOME + MATRÍCULA) ===
-# Só cria o acesso: login primeironome.ultimonome.matricula e senha provisória.
-# Não lê simulado, respostas nem relatórios.
+# Cria o acesso (login primeironome.ultimonome.matricula e senha provisória), vincula o aluno
+# às turmas informadas e aplica cancelamentos. Não lê simulado, respostas nem relatórios.
 SIMPLE_NAME_HEADERS = {'nome', 'nome do aluno', 'nome completo', 'aluno', 'estudante'}
 SIMPLE_ID_HEADERS = {'matricula', 'n matricula', 'no matricula', 'numero da matricula', 'numero de matricula', 'ra', 'codigo', 'codigo do aluno'}
 SIMPLE_MAX_ROWS = 2000
+SIMPLE_CLASS_HEADERS = {'turma', 'turmas', 'classe', 'grupo', 'nome da turma'}
+SIMPLE_ACTION_HEADERS = {'acao', 'acoes', 'operacao', 'movimento', 'movimentacao', 'tipo', 'tipo de movimentacao', 'situacao', 'situacao da matricula', 'status', 'solicitacao', 'matricula cancelamento', 'matricula ou cancelamento'}
 
 
 def _simple_ascii(value):
@@ -343,7 +345,11 @@ def simple_student_login(name, matricula):
 
 
 def simple_student_rows(data):
-    """Lê a lista de alunos de um .xlsx/.csv (colunas Nome e Matrícula) ou de texto colado."""
+    """Lê a lista de alunos de um .xlsx/.csv ou de texto colado.
+
+    Colunas: Nome e Matrícula (obrigatórias), Turma e Ação (opcionais).
+    Ação aceita Matrícula (padrão quando vazia) ou Cancelamento.
+    """
     rows = []
     text = data.get('text')
     if isinstance(text, str) and text.strip():
@@ -369,25 +375,35 @@ def simple_student_rows(data):
     else:
         raise ValueError('Envie a planilha ou cole a lista de alunos.')
 
-    name_col, id_col, start = 0, 1, 0
+    name_col, id_col, class_col, action_col, start = 0, 1, 2, 3, 0
     for index, row in enumerate(rows[:10]):
         headers = [_bulk_normalize_name(cell) for cell in row]
         names = [i for i, h in enumerate(headers) if h in SIMPLE_NAME_HEADERS]
         ids = [i for i, h in enumerate(headers) if h in SIMPLE_ID_HEADERS]
         if names and ids:
+            classes = [i for i, h in enumerate(headers) if h in SIMPLE_CLASS_HEADERS]
+            actions = [i for i, h in enumerate(headers) if h in SIMPLE_ACTION_HEADERS]
             name_col, id_col, start = names[0], ids[0], index + 1
+            class_col = classes[0] if classes else None
+            action_col = actions[0] if actions else None
             break
         if names or ids:
             raise ValueError('A planilha precisa das colunas Nome e Matrícula.')
 
+    def cell(cells, col):
+        if col is None or col >= len(cells) or cells[col] is None:
+            return ''
+        return ' '.join(str(cells[col]).split())
+
     students = []
     for index, row in enumerate(rows[start:], start=start + 1):
-        cells = list(row) + ['', '']
-        name = ' '.join(str(cells[name_col] if cells[name_col] is not None else '').split())
-        raw_id = cells[id_col]
+        cells = list(row)
+        name = cell(cells, name_col)
+        raw_id = cells[id_col] if id_col < len(cells) else ''
         if not name and not str(raw_id or '').strip():
             continue
-        students.append({'line': index, 'name': name[:150], 'matricula': _simple_matricula(raw_id)})
+        students.append({'line': index, 'name': name[:150], 'matricula': _simple_matricula(raw_id),
+                         'turma': cell(cells, class_col)[:160], 'acao': cell(cells, action_col)[:40]})
     if not students:
         raise ValueError('Nenhum aluno encontrado. Use as colunas Nome e Matrícula.')
     if len(students) > SIMPLE_MAX_ROWS:
@@ -395,12 +411,100 @@ def simple_student_rows(data):
     return students
 
 
+def _simple_action(value):
+    """'enroll', 'cancel' ou None (valor não reconhecido). Vazio vale como matrícula."""
+    text = re.sub(r'[^a-z]+', ' ', _simple_ascii(value)).strip()
+    if not text or text in ('m', 'matricula', 'matricular', 'matriculado', 'matriculada'):
+        return 'enroll'
+    if text in ('c', 'cancela') or text.startswith(('cancel', 'desmatric', 'desvincul', 'remov', 'saida')):
+        return 'cancel'
+    if text.startswith(('matric', 'inclu', 'vincul', 'ativ', 'entrada', 'novo', 'nova')):
+        return 'enroll'
+    return None
+
+
+# --- Vínculo aluno x turma (um aluno pode estar em várias turmas) ---
+def student_classes_schema(app, c):
+    app.db.execute(c, 'CREATE TABLE IF NOT EXISTS hmay_student_classes (user_id TEXT NOT NULL REFERENCES hmay_users(id), '
+                      'class_id TEXT NOT NULL, class_name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, '
+                      'created_at TEXT NOT NULL, updated_at TEXT NOT NULL, canceled_at TEXT, PRIMARY KEY(user_id,class_id))')
+
+
+def _student_class_registry(app, c):
+    """Turmas ativas do cadastro: nome/alias normalizado -> {id,name}; e id -> nome atual."""
+    lookup, by_id = {}, {}
+    for row in MODEL_DATA._v36_class_rows(app, c, False):
+        by_id[row['id']] = row['name']
+        if not row.get('active'):
+            continue
+        entry = {'id': row['id'], 'name': row['name']}
+        lookup[PERF.norm(row['name'])] = entry
+        for alias in row.get('aliases') or []:
+            lookup.setdefault(PERF.norm(alias), entry)
+    return lookup, by_id
+
+
+def _student_class_links(app, c, lookup=None, by_id=None):
+    """user_id -> {nome da turma normalizado: {id, name}} com os vínculos ativos.
+
+    Turma renomeada continua pelo id; turma mesclada (id removido) é achada pelo nome antigo,
+    que vira alias da turma de destino.
+    """
+    student_classes_schema(app, c)
+    if lookup is None or by_id is None:
+        lookup, by_id = _student_class_registry(app, c)
+    links = {}
+    for row in app.db.execute(c, 'SELECT user_id,class_id,class_name FROM hmay_student_classes WHERE active=1').fetchall():
+        name = by_id.get(row['class_id'])
+        if name is None:
+            found = lookup.get(PERF.norm(row['class_name']))
+            name = found['name'] if found else row['class_name']
+        links.setdefault(row['user_id'], {})[PERF.norm(name)] = {'id': row['class_id'], 'name': name}
+    return links
+
+
+def student_classes_by_user(app, c):
+    """user_id -> lista ordenada com os nomes das turmas ativas do aluno."""
+    return {user_id: sorted((x['name'] for x in classes.values()), key=PERF.norm)
+            for user_id, classes in _student_class_links(app, c).items()}
+
+
+def _student_class_set(app, c, user_id, class_id, class_name, active):
+    stamp = P.now().isoformat()
+    found = app.db.execute(c, 'SELECT active FROM hmay_student_classes WHERE user_id=? AND class_id=?', (user_id, class_id)).fetchone()
+    if found:
+        app.db.execute(c, 'UPDATE hmay_student_classes SET active=?,class_name=?,updated_at=?,canceled_at=? WHERE user_id=? AND class_id=?',
+                       (1 if active else 0, class_name, stamp, None if active else stamp, user_id, class_id))
+    elif active:
+        app.db.execute(c, 'INSERT INTO hmay_student_classes(user_id,class_id,class_name,active,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+                       (user_id, class_id, class_name, 1, stamp, stamp))
+
+
+def _simple_cancel_by_norm(app, c, user_id, class_norm):
+    """Cancela o vínculo cujo nome atual (ou antigo) corresponde à turma informada."""
+    lookup, by_id = _student_class_registry(app, c)
+    rows = app.db.execute(c, 'SELECT class_id,class_name FROM hmay_student_classes WHERE user_id=? AND active=1', (user_id,)).fetchall()
+    for row in rows:
+        name = by_id.get(row['class_id'])
+        if name is None:
+            found = lookup.get(PERF.norm(row['class_name']))
+            name = found['name'] if found else row['class_name']
+        if PERF.norm(name) == class_norm:
+            _student_class_set(app, c, user_id, row['class_id'], row['class_name'], False)
+
+
 def simple_student_preview(app, c, user, students):
-    """Confere a lista sem gravar nada: login de cada aluno e o que vai acontecer."""
+    """Confere a lista sem gravar nada: login, turma e o que vai acontecer com cada linha.
+
+    Situações: new (cria o acesso e vincula a turma), link (aluno já existe, entra em outra turma),
+    cancel (cancela a matrícula na turma), existing (nada a fazer), duplicate, conflict.
+    """
     if user.get('role') not in ('master', 'coordenador'):
         raise PermissionError('Cadastro de alunos reservado ao Master e à coordenação.')
     academic_year_schema(app, c)
     year = _academic_year_active(app, c, user['id'])
+    lookup, by_id = _student_class_registry(app, c)
+    links = _student_class_links(app, c, lookup, by_id)
     accounts = app.db.execute(
         c,
         'SELECT u.id,u.username,u.name,u.role,u.active,u.created_at,y.active_year FROM hmay_users u '
@@ -415,94 +519,217 @@ def simple_student_preview(app, c, user, students):
                 same_year_names.setdefault(_bulk_normalize_name(row['name']), []).append(row)
 
     items = []
-    seen_logins = {}
-    seen_ids = {}
+    pending = {}        # login -> linha que cria o aluno nesta lista
+    pending_names = {}  # nome normalizado -> login criado nesta lista
+    seen_rows = {}      # (aluno, turma, ação) -> linha
+    seen_moves = {}     # (aluno, turma) -> (ação, linha)
+    seen_ids = {}       # matrícula -> (login, linha)
     for student in students:
-        item = {'line': student.get('line'), 'name': student.get('name', ''), 'matricula': student.get('matricula', ''), 'login': '', 'status': 'new', 'reason': ''}
+        item = {'line': student.get('line'), 'name': student.get('name', ''), 'matricula': student.get('matricula', ''),
+                'turma': student.get('turma', ''), 'login': '', 'status': 'new', 'reason': ''}
         items.append(item)
         name = item['name']
+        action = _simple_action(student.get('acao', ''))
+        item['action'] = action or 'enroll'
         if not 1 < len(name) <= 150:
             item.update(status='conflict', reason='Nome ausente ou inválido.')
             continue
+        if action is None:
+            item.update(status='conflict', reason=f'Ação "{student.get("acao")}" não reconhecida. Use Matrícula ou Cancelamento.')
+            continue
+        target_class = None
+        if item['turma']:
+            target_class = lookup.get(PERF.norm(item['turma']))
+            if not target_class:
+                item.update(status='conflict', reason=f'Turma "{item["turma"]}" não está cadastrada. Cadastre-a em Visão geral → Cadastro de turmas ou corrija o nome.')
+                continue
+            item['turma'] = target_class['name']
+            item['classId'] = target_class['id']
+        class_norm = PERF.norm(target_class['name']) if target_class else ''
+        normalized = _bulk_normalize_name(name)
+        login, login_error = '', ''
         try:
             login = simple_student_login(name, item['matricula'])
         except ValueError as exc:
-            item.update(status='conflict', reason=str(exc))
-            continue
-        item['login'] = login
-        normalized = _bulk_normalize_name(name)
-        if login in seen_logins:
-            item.update(status='duplicate', reason=f'Repetido na lista (linha {seen_logins[login]}).')
-            continue
-        if item['matricula'] in seen_ids:
-            item.update(status='conflict', reason=f'Matrícula repetida na lista (linha {seen_ids[item["matricula"]]}).')
-            continue
-        seen_logins[login] = item['line']
-        seen_ids[item['matricula']] = item['line']
-        found = by_login.get(login)
+            login_error = str(exc)
+
+        # 1. Encontra o aluno: pelo login (nome + matrícula) e, se não houver, pelo nome.
+        account, key = None, ''
+        found = by_login.get(login) if login else None
         if found:
-            if found['role'] in ('user', 'aluno') and _bulk_normalize_name(found['name']) == normalized:
-                item.update(status='existing', reason='Já cadastrado.', id=found['id'])
-            elif found['role'] == 'deleted':
+            if found['role'] == 'deleted':
                 item.update(status='conflict', reason=f'O login {login} pertence a um cadastro excluído.')
-            else:
+                continue
+            if found['role'] not in ('user', 'aluno') or _bulk_normalize_name(found['name']) != normalized:
                 item.update(status='conflict', reason=f'O login {login} já é usado por {found["name"]}.')
+                continue
+            account = found
+        elif login in pending or (not login and normalized in pending_names):
+            login = login or pending_names[normalized]
+        else:
+            twins = same_year_names.get(normalized, [])
+            if len(twins) > 1:
+                logins = ', '.join(str(row['username']) for row in twins[:3])
+                item.update(status='conflict', reason=f'Há mais de um aluno com esse nome em {year} (logins {logins}). Confira qual é.')
+                continue
+            if twins:
+                twin = twins[0]
+                suffix = str(twin['username']).rsplit('.', 1)[-1]
+                if item['matricula'] and re.search(r'\d', suffix) and suffix != item['matricula']:
+                    item.update(status='conflict', reason=f'Já existe aluno com esse nome e outra matrícula em {year} (login {twin["username"]}). Confira se é a mesma pessoa.')
+                    continue
+                account = twin
+        if account is not None:
+            item['login'] = str(account['username'])
+            item['id'] = account['id']
+            key = account['id']
+            if str(account['username']).lower() != login:
+                item['foundBy'] = 'name'
+        elif login:
+            item['login'] = login
+            key = 'new:' + login
+        else:
+            item.update(status='conflict', reason=login_error if action == 'enroll' else 'Aluno não encontrado.')
             continue
-        twins = same_year_names.get(normalized, [])
-        if twins:
-            logins = ', '.join(str(row['username']) for row in twins[:3])
-            item.update(status='conflict', reason=f'Já existe aluno com esse nome em {year} (login {logins}). Confira se é a mesma pessoa.')
+
+        if item['matricula']:
+            owner = seen_ids.get(item['matricula'])
+            if owner and owner[0] != key:
+                item.update(status='conflict', reason=f'Matrícula repetida na lista (linha {owner[1]}).')
+                continue
+            seen_ids.setdefault(item['matricula'], (key, item['line']))
+        row_key = (key, class_norm, action)
+        if row_key in seen_rows:
+            item.update(status='duplicate', reason=f'Repetido na lista (linha {seen_rows[row_key]}).')
             continue
-    summary = {key: sum(1 for item in items if item['status'] == key) for key in ('new', 'existing', 'duplicate', 'conflict')}
+        if class_norm:
+            previous = seen_moves.get((key, class_norm))
+            if previous and previous[0] != action:
+                item.update(status='conflict', reason=f'A linha {previous[1]} pede o contrário para a mesma turma.')
+                continue
+            seen_moves[(key, class_norm)] = (action, item['line'])
+        seen_rows[row_key] = item['line']
+
+        # 2. Decide o que fazer.
+        if account is None:
+            if action == 'cancel':
+                item.update(status='conflict', reason='Aluno não encontrado para cancelar.')
+                continue
+            if login in pending:
+                if not class_norm:
+                    item.update(status='duplicate', reason=f'Repetido na lista (linha {pending[login]}).')
+                else:
+                    item.update(status='link', reason=f'Será vinculado à turma {item["turma"]} (aluno novo da linha {pending[login]}).')
+                continue
+            pending[login] = item['line']
+            pending_names.setdefault(normalized, login)
+            item.update(status='new', reason=f'Será cadastrado na turma {item["turma"]}.' if class_norm else 'Será cadastrado sem turma.')
+            continue
+        current = links.get(account['id'], {})
+        if action == 'enroll':
+            if not account['active']:
+                item.update(status='conflict', reason='A conta do aluno está desativada. Reative no Painel Master antes de matricular.')
+            elif not class_norm:
+                item.update(status='existing', reason='Já cadastrado.')
+            elif class_norm in current:
+                item.update(status='existing', reason=f'Já está na turma {item["turma"]}.')
+            else:
+                others = ', '.join(x['name'] for x in current.values())
+                item.update(status='link', reason=f'Já cadastrado; será vinculado também à turma {item["turma"]}' + (f' (hoje: {others}).' if others else '.'))
+        else:
+            if class_norm:
+                if class_norm in current:
+                    item.update(status='cancel', reason=f'Matrícula na turma {item["turma"]} será cancelada.')
+                else:
+                    item.update(status='existing', reason=f'Não está matriculado na turma {item["turma"]}.')
+            elif current:
+                names = ', '.join(sorted((x['name'] for x in current.values()), key=PERF.norm))
+                item.update(status='cancel', reason=f'Cancela todas as turmas do aluno: {names}.')
+            else:
+                item.update(status='existing', reason='O aluno não tem turma ativa.')
+        if item.get('foundBy') == 'name' and item['status'] in ('link', 'cancel'):
+            item['reason'] += f' Encontrado pelo nome (login {item["login"]}).'
+    summary = {key: sum(1 for item in items if item['status'] == key) for key in ('new', 'link', 'cancel', 'existing', 'duplicate', 'conflict')}
     summary['rows'] = len(items)
-    return {'items': items, 'summary': summary, 'academicYear': year}
+    return {'items': items, 'summary': summary, 'academicYear': year,
+            'classes': sorted({x['name'] for x in lookup.values()}, key=PERF.norm)}
 
 
 def simple_create_student_accounts(app, c, user, students, provisional_password):
-    password_digest = password_hash(valid_password(provisional_password))
     if not isinstance(students, list) or not students:
         raise ValueError('Nenhum aluno para cadastrar.')
     if len(students) > 50:
         raise ValueError('Envie no máximo 50 alunos por vez.')
     clean = [{'line': s.get('line'), 'name': ' '.join(str(s.get('name') or '').split())[:150],
-              'matricula': _simple_matricula(s.get('matricula'))} for s in students if isinstance(s, dict)]
+              'matricula': _simple_matricula(s.get('matricula')),
+              'turma': ' '.join(str(s.get('turma') or '').split())[:160],
+              'acao': str(s.get('acao') or s.get('action') or '')[:40]} for s in students if isinstance(s, dict)]
     preview = simple_student_preview(app, c, user, clean)
     year = preview['academicYear']
+    password_digest = None
+    if any(item['status'] == 'new' for item in preview['items']):
+        password_digest = password_hash(valid_password(provisional_password))
     count = int(app.db.execute(c, "SELECT COUNT(*) AS n FROM hmay_users WHERE role<>'deleted'").fetchone()['n'])
-    created, existing, conflicts = [], [], []
+    created, linked, canceled, existing, conflicts = [], [], [], [], []
+    created_ids = {}
     for item in preview['items']:
-        if item['status'] == 'existing':
-            existing.append({'name': item['name'], 'username': item['login'], 'id': item.get('id')})
+        status = item['status']
+        if status == 'existing':
+            existing.append({'name': item['name'], 'username': item['login'], 'id': item.get('id'), 'turma': item.get('turma', ''), 'reason': item['reason']})
             continue
-        if item['status'] != 'new':
-            if item['status'] == 'conflict':
-                conflicts.append({'name': item['name'] or '(sem nome)', 'reason': item['reason']})
+        if status == 'conflict':
+            conflicts.append({'name': item['name'] or '(sem nome)', 'reason': item['reason'], 'line': item.get('line')})
             continue
-        if count >= 10000:
-            conflicts.append({'name': item['name'], 'reason': 'Limite de 10.000 contas atingido.'})
-            continue
-        target_id = P.uid()
-        stamp = P.now().isoformat()
-        inserted = app.db.execute(
-            c,
-            'INSERT INTO hmay_users(id,username,name,password,role,active,must_change,created_at) '
-            'VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING',
-            (target_id, item['login'], item['name'], password_digest, 'aluno', 1, 1, stamp),
-        )
-        if inserted.rowcount != 1:
-            conflicts.append({'name': item['name'], 'reason': f'O login {item["login"]} passou a ser usado por outra conta.'})
-            continue
-        app.db.execute(c, 'INSERT INTO hmay_state(user_id,profile,version,updated_at) VALUES (?,?,?,?)',
-                       (target_id, encode(P.default_profile(item['name'], target_id)), 1, stamp))
-        set_student_creation_year(app, c, user['id'], target_id)
-        app.event(c, user, target_id, 'account_created_simple')
-        PROVISIONAL.start(app, c, target_id, user.get('id'))
-        created.append({'name': item['name'], 'username': item['login'], 'matricula': item['matricula'], 'id': target_id,
-                        'historyCandidates': HISTORY.candidates(app, c, item['name'], year - 1)})
-        count += 1
-    return {'created': created, 'existing': existing, 'conflicts': conflicts, 'historyYear': year - 1,
-            'summary': {'created': len(created), 'existing': len(existing), 'conflicts': len(conflicts)}}
-
+        if status == 'new':
+            if count >= 10000:
+                conflicts.append({'name': item['name'], 'reason': 'Limite de 10.000 contas atingido.'})
+                continue
+            target_id = P.uid()
+            stamp = P.now().isoformat()
+            inserted = app.db.execute(
+                c,
+                'INSERT INTO hmay_users(id,username,name,password,role,active,must_change,created_at) '
+                'VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING',
+                (target_id, item['login'], item['name'], password_digest, 'aluno', 1, 1, stamp),
+            )
+            if inserted.rowcount != 1:
+                conflicts.append({'name': item['name'], 'reason': f'O login {item["login"]} passou a ser usado por outra conta.'})
+                continue
+            app.db.execute(c, 'INSERT INTO hmay_state(user_id,profile,version,updated_at) VALUES (?,?,?,?)',
+                           (target_id, encode(P.default_profile(item['name'], target_id)), 1, stamp))
+            set_student_creation_year(app, c, user['id'], target_id)
+            app.event(c, user, target_id, 'account_created_simple')
+            PROVISIONAL.start(app, c, target_id, user.get('id'))
+            if item.get('classId'):
+                _student_class_set(app, c, target_id, item['classId'], item['turma'], True)
+                app.event(c, user, target_id, 'student_class_enrolled')
+            created_ids[item['login']] = target_id
+            created.append({'name': item['name'], 'username': item['login'], 'matricula': item['matricula'], 'id': target_id,
+                            'turma': item.get('turma', ''),
+                            'historyCandidates': HISTORY.candidates(app, c, item['name'], year - 1)})
+            count += 1
+        elif status == 'link':
+            target_id = item.get('id') or created_ids.get(item['login'])
+            if not target_id:
+                conflicts.append({'name': item['name'], 'reason': 'O cadastro do aluno não foi concluído; envie a linha de novo.'})
+                continue
+            _student_class_set(app, c, target_id, item['classId'], item['turma'], True)
+            app.event(c, user, target_id, 'student_class_enrolled')
+            linked.append({'name': item['name'], 'username': item['login'], 'matricula': item['matricula'], 'id': target_id, 'turma': item['turma']})
+        elif status == 'cancel':
+            target_id = item['id']
+            if item.get('classId'):
+                _simple_cancel_by_norm(app, c, target_id, PERF.norm(item['turma']))
+            else:
+                app.db.execute(c, 'UPDATE hmay_student_classes SET active=0,updated_at=?,canceled_at=? WHERE user_id=? AND active=1',
+                               (P.now().isoformat(), P.now().isoformat(), target_id))
+            app.event(c, user, target_id, 'student_class_canceled')
+            canceled.append({'name': item['name'], 'username': item['login'], 'matricula': item['matricula'], 'id': target_id,
+                             'turma': item.get('turma') or 'todas as turmas'})
+    return {'created': created, 'linked': linked, 'canceled': canceled, 'existing': existing, 'conflicts': conflicts,
+            'historyYear': year - 1,
+            'summary': {'created': len(created), 'linked': len(linked), 'canceled': len(canceled),
+                        'existing': len(existing), 'conflicts': len(conflicts)}}
 
 
 # === MEU CRONOGRAMA: CICLOS DE ANO LETIVO V1 ===
@@ -549,6 +776,7 @@ def master_accounts(app,c,user):
         FROM hmay_users u LEFT JOIN hmay_academic_year y ON y.user_id=u.id
         LEFT JOIN hmay_academic_cycles cy ON cy.user_id=u.id AND cy.academic_year=?
         WHERE u.role<>'deleted' ORDER BY u.name,u.username''',(year,)).fetchall()
+    turmas=student_classes_by_user(app,c)
     accounts=[]
     for row in rows:
         student=row['role'] in ('user','aluno')
@@ -556,7 +784,8 @@ def master_accounts(app,c,user):
         accounts.append({**app.user_public(row),'passwordSet':row['password']!='!',
                          'canDelete':row['id']!=user['id'] and row['username']!=app.owner,
                          'activeAcademicYear':active_year,
-                         'registeredForYear':not student or active_year==year or row['archived_year']==year})
+                         'registeredForYear':not student or active_year==year or row['archived_year']==year,
+                         'turmas':turmas.get(row['id'],[])})
     return {'accounts':accounts,'academicYear':year}
 
 def academic_year_status(app,c,user,target_id,HTTPError):
@@ -565,7 +794,10 @@ def academic_year_status(app,c,user,target_id,HTTPError):
     rows=app.db.execute(c,'SELECT academic_year,opened_at,closed_at FROM hmay_academic_cycles WHERE user_id=? AND academic_year<>? ORDER BY academic_year DESC',(target_id,active)).fetchall()
     archived=[dict(r) for r in rows]
     years=sorted({active,*[int(r['academic_year']) for r in archived]})
-    return {'student':{'id':target['id'],'name':target['name'],'username':target['username'],'active':bool(target['active'])},'activeYear':active,'archived':archived,'availableYears':years,'nextYear':max(years)+1 if years else active+1}
+    own=str(target['id'])==str(user.get('id'))
+    result={'student':{'id':target['id'],'name':target['name'],'username':target['username'],'active':bool(target['active'])},'activeYear':active,'archived':archived,'availableYears':years,'nextYear':max(years)+1 if years else active+1,'ownAccount':own}
+    if own:result['selectableYears']=_academic_years_known(app,c,active)
+    return result
 
 def academic_year_open(app,c,user,target_id,new_year,HTTPError,registration=False):
     target=_academic_year_target(app,c,user,target_id,HTTPError)
@@ -617,14 +849,85 @@ def academic_year_switch(app,c,user,target_id,selected_year,HTTPError):
     app.event(c,user,target_id,'academic_year_switch_'+str(current)+'_to_'+str(selected_year))
     return academic_year_status(app,c,user,target_id,HTTPError)
 
+def _academic_years_known(app,c,active):
+    """Anos que a gestão pode escolher para si: anos com resultados, ciclos ou alunos, e o próximo."""
+    years={int(active)}
+    for sql in ("SELECT DISTINCT substr(applied_on,1,4) AS y FROM hmay_performance",
+                "SELECT DISTINCT academic_year AS y FROM hmay_academic_cycles",
+                "SELECT DISTINCT active_year AS y FROM hmay_academic_year"):
+        try:rows=app.db.execute(c,sql).fetchall()
+        except Exception:continue
+        for row in rows:
+            try:year=int(row['y'])
+            except (TypeError,ValueError):continue
+            if 2020<=year<=2100:years.add(year)
+    years.add(max(years)+1)
+    return sorted(years)
+
+def academic_year_set_self(app,c,user,year):
+    """Troca só o ano de exibição da própria conta da gestão (não mexe em alunos nem na rotina)."""
+    if user.get('role') not in ('master','coordenador'):
+        raise PermissionError('Somente o Master e a coordenação podem trocar o ano letivo.')
+    try:year=int(year)
+    except (TypeError,ValueError):raise ValueError('Ano letivo inválido.')
+    academic_year_schema(app,c)
+    current=_academic_year_active(app,c,user['id'])
+    if year not in _academic_years_known(app,c,current):raise ValueError('Ano letivo fora da lista disponível.')
+    stamp=P.now().isoformat()
+    app.db.execute(c,'INSERT INTO hmay_academic_year(user_id,active_year,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET active_year=excluded.active_year,updated_at=excluded.updated_at',(user['id'],year,stamp))
+    app.event(c,user,user['id'],'academic_year_self_'+str(year))
+    return {'activeYear':year}
+
+ACADEMIC_YEAR_ALL_BATCH=40
+
+def academic_year_activate_all(app,c,user,year,offset,HTTPError):
+    """Ativa o ano para todos os alunos ativos, em lotes. Também ativa o ano na conta de quem aplicou.
+
+    Aluno em ano anterior: abre o novo ciclo (a rotina atual fica guardada no ciclo antigo).
+    Aluno que já tem o ciclo: alterna para ele. Ano anterior sem ciclo: o aluno fica como está.
+    """
+    if user.get('role') not in ('master','coordenador'):
+        raise PermissionError('Somente o Master e a coordenação podem ativar o ano letivo.')
+    try:year=int(year);offset=max(0,int(offset or 0))
+    except (TypeError,ValueError):raise ValueError('Ano letivo inválido.')
+    if not 2020<=year<=2100:raise ValueError('Ano letivo fora do intervalo permitido.')
+    academic_year_schema(app,c)
+    HISTORY.schema(app,c)
+    # Conta antiga já vinculada a um cadastro novo (ex.: italo.machado -> italo.machado.5471) fica de fora:
+    # o aluno continua no ano novo pela conta nova, sem duplicar.
+    rows=app.db.execute(c,"""SELECT id FROM hmay_users WHERE role IN ('user','aluno') AND active=1
+        AND NOT EXISTS (SELECT 1 FROM hmay_history_links h WHERE h.source_id=hmay_users.id AND h.target_id<>hmay_users.id)
+        ORDER BY id""").fetchall()
+    ids=[row['id'] for row in rows]
+    batch=ids[offset:offset+ACADEMIC_YEAR_ALL_BATCH]
+    counts={'opened':0,'switched':0,'unchanged':0,'skipped':0}
+    for target_id in batch:
+        current=_academic_year_active(app,c,target_id)
+        if current==year:
+            counts['unchanged']+=1;continue
+        cycle=app.db.execute(c,'SELECT id FROM hmay_academic_cycles WHERE user_id=? AND academic_year=?',(target_id,year)).fetchone()
+        if cycle:
+            academic_year_switch(app,c,user,target_id,year,HTTPError);counts['switched']+=1
+        elif year>current:
+            academic_year_open(app,c,user,target_id,year,HTTPError,registration=True);counts['opened']+=1
+        else:
+            counts['skipped']+=1
+    next_offset=offset+len(batch)
+    done=next_offset>=len(ids)
+    if done:
+        app.db.execute(c,'INSERT INTO hmay_academic_year(user_id,active_year,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET active_year=excluded.active_year,updated_at=excluded.updated_at',(user['id'],year,P.now().isoformat()))
+        app.event(c,user,user['id'],'academic_year_all_'+str(year))
+    return {'year':year,'total':len(ids),'nextOffset':next_offset,'done':done,**counts}
+
 def academic_year_comparison(app,c,user,target_id,HTTPError):
     target=_academic_year_target(app,c,user,target_id,HTTPError)
-    active=_academic_year_active(app,c,target_id);previous=active-1
+    active=app.display_year(c,user,target_id);previous=active-1
     import model_data as AY_MODEL
     HISTORY.schema(app,c)
-    data=AY_MODEL.student_summary(app,c,user,target,history_year=previous)
+    current_sims=AY_MODEL.student_summary(app,c,user,target,year=active).get('simulations',[])
+    previous_sims,_linked=AY_MODEL.previous_year_simulations(app,c,user,target,previous)
     buckets={previous:{'year':previous,'simulations':0,'correct':0,'marked':0,'valid':0,'areas':{}},active:{'year':active,'simulations':0,'correct':0,'marked':0,'valid':0,'areas':{}}}
-    for sim in data.get('simulations',[]):
+    for sim in list(previous_sims)+list(current_sims):
         try:year=int(str(sim.get('date',''))[:4])
         except (TypeError,ValueError):continue
         if year not in buckets:continue
@@ -656,6 +959,12 @@ def academic_year_comparison(app,c,user,target_id,HTTPError):
 class App:
     def overview_year(self,c,user):
         return str(_academic_year_active(self,c,user['id']))
+
+    def display_year(self,c,user,target_id):
+        """Ano cujos resultados aparecem: o ano ativo de quem olha (gestão) ou o do próprio aluno."""
+        if user.get('role') in ('master','coordenador') and str(target_id)!=str(user.get('id')):
+            return _academic_year_active(self,c,user['id'])
+        return _academic_year_active(self,c,target_id)
 
     def __init__(self,env=None):
         self.env=dict(os.environ if env is None else env);self.local=self.env.get('LOCAL_TEST')=='1'
@@ -904,6 +1213,12 @@ class App:
                 target_id=str(data.get('user') or '')
                 result=academic_year_switch(self,c,user,target_id,data.get('year'),HTTPError)
                 return self.reply(start,200,result)
+            if path in ('/api/academic-year/self','/api/academic-year/all'):
+                if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Somente o Master e a coordenação podem trocar o ano letivo.')
+                if method!='POST':raise HTTPError(405,'Use POST para ativar o ano.')
+                if path=='/api/academic-year/self':
+                    return self.reply(start,200,academic_year_set_self(self,c,user,data.get('year')))
+                return self.reply(start,200,academic_year_activate_all(self,c,user,data.get('year'),data.get('offset'),HTTPError))
             if path=='/api/academic-year/comparison':
                 if method!='GET':raise HTTPError(405,'Use consulta GET.')
                 target_id=query.get('user',[user['id']])[0]
@@ -918,15 +1233,22 @@ class App:
                 if student['role'] not in ('user','aluno') or _academic_year_active(self,c,target_id)!=year+1:
                     raise ValueError('Selecione um aluno com o ciclo ativo em '+str(year+1)+'.')
                 if path=='/api/history/search' and method=='GET':
-                    return self.reply(start,200,dict(year=year,results=HISTORY.search(self,c,query.get('q',[''])[0],year,target_id)))
+                    return self.reply(start,200,dict(year=year,accounts=HISTORY.search_accounts(self,c,query.get('q',[''])[0],year,target_id),
+                                                     linked=HISTORY.linked_accounts(self,c,target_id,year)))
                 if path=='/api/history/link-profile' and method=='POST':
                     HISTORY.link_on_creation(self,c,user,target_id,student['name'],data,year+1)
                     return self.reply(start,200,dict(ok=True))
                 if path!='/api/history/link' or method!='POST':raise HTTPError(405,'Método inválido.')
-                row=self.db.execute(c,"SELECT p.user_id FROM hmay_performance p JOIN hmay_users u ON u.id=p.user_id WHERE p.id=? AND p.applied_on LIKE ? AND u.role IN ('user','aluno','deleted')",(data.get('result'),str(year)+'-%')).fetchone()
-                if not row or data.get('year')!=year:raise ValueError('Resultado indisponível para este ano.')
-                HISTORY.link(self,c,user,target_id,year,row['user_id'],data['result'])
-                return self.reply(start,200,dict(ok=True))
+                if data.get('year')!=year:raise ValueError('O ano letivo mudou. Abra o vínculo de novo.')
+                source=str(data.get('source') or '')
+                if not source and data.get('result'):
+                    row=self.db.execute(c,'SELECT user_id FROM hmay_performance WHERE id=?',(data.get('result'),)).fetchone()
+                    source=row['user_id'] if row else ''
+                if source not in {x['id'] for x in HISTORY.search_accounts(self,c,'',year,target_id,source=source)}:
+                    raise ValueError('Cadastro de '+str(year)+' indisponível para vínculo.')
+                # O vínculo leva todos os resultados daquela conta no ano anterior.
+                HISTORY.link(self,c,user,target_id,year,source,'')
+                return self.reply(start,200,dict(ok=True,linked=HISTORY.linked_accounts(self,c,target_id,year)))
             if path=='/api/coordinator/accounts':
                 # Dedicated create-only action. The existing Master administration
                 # endpoint and target-account permissions remain unchanged.
@@ -1002,7 +1324,8 @@ class App:
                         (COALESCE(y.active_year,CAST(substr(u.created_at,1,4) AS INTEGER))=?
                         OR EXISTS (SELECT 1 FROM hmay_academic_cycles cy WHERE cy.user_id=u.id AND cy.academic_year=?))))
                         ORDER BY u.name,u.username''',(user['id'],year,year)).fetchall()
-                    return self.reply(start,200,dict(accounts=[self.user_public(row) for row in rows],academicYear=year))
+                    turmas=student_classes_by_user(self,c)
+                    return self.reply(start,200,dict(accounts=[{**self.user_public(row),'turmas':turmas.get(row['id'],[])} for row in rows],academicYear=year))
                 if user['role']!='master':raise HTTPError(403,'Área exclusiva do Master.')
                 if method=='GET':
                     return self.reply(start,200,master_accounts(self,c,user))

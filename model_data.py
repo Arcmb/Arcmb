@@ -1281,12 +1281,15 @@ def _ss_rollup_rows(values):
     return sorted(rows, key=lambda x: (-x['marked'], F.norm(x['name'])))
 
 
-def student_summary(app, c, user, target, history_year=None):
+def student_summary(app, c, user, target, history_year=None, year=None):
     state_row = app.db.execute(c, 'SELECT profile FROM hmay_state WHERE user_id=?', (target['id'],)).fetchone()
     profile = _rx_json(state_row['profile']) if state_row else {}
     study = _ss_profile_summary(profile)
     condition='p.user_id=?'
     args=[target['id']]
+    if year is not None:
+        condition='(p.user_id=? AND p.applied_on LIKE ?)'
+        args.append(str(int(year))+'-%')
     if history_year is not None:
         condition+=""" OR (p.applied_on LIKE ? AND EXISTS (
             SELECT 1 FROM hmay_history_links h WHERE h.target_id=? AND h.year=?
@@ -1444,8 +1447,8 @@ def _ss_home_profile_engagement(profile):
     }
 
 
-def student_summary(app, c, user, target):
-    result = _ss_home_original_student_summary(app, c, user, target)
+def student_summary(app, c, user, target, **scope):
+    result = _ss_home_original_student_summary(app, c, user, target, **scope)
     state_row = app.db.execute(c, 'SELECT profile FROM hmay_state WHERE user_id=?', (target['id'],)).fetchone()
     profile = _rx_json(state_row['profile']) if state_row else {}
     result['engagement'] = _ss_home_profile_engagement(profile)
@@ -1896,8 +1899,8 @@ def _tri_simulation_metadata(app, c, target_id):
 _tri_original_student_summary = student_summary
 
 
-def student_summary(app, c, user, target):
-    result = _tri_original_student_summary(app, c, user, target)
+def student_summary(app, c, user, target, **scope):
+    result = _tri_original_student_summary(app, c, user, target, **scope)
     metadata_by_simulation = _tri_simulation_metadata(app, c, target['id'])
     tri_rows = []
     for simulation in result.get('simulations', []):
@@ -2493,8 +2496,8 @@ def _qi_tri_template_workbook():
 
 _qi_tri_original_summary = student_summary
 
-def student_summary(app, c, user, target):
-    result = _qi_tri_original_summary(app, c, user, target)
+def student_summary(app, c, user, target, **scope):
+    result = _qi_tri_original_summary(app, c, user, target, **scope)
     metadata_by_simulation = _tri_simulation_metadata(app, c, target['id'])
     for simulation in result.get('simulations', []):
         metadata = metadata_by_simulation.get((F.norm(simulation.get('activity')), simulation.get('date')), {})
@@ -2829,8 +2832,8 @@ def handle(app, c, user, path, method, data, query, start, HTTPError):
 # === TRI DASHBOARD V3.3 ===
 _tri_dashboard_original_summary = student_summary
 
-def student_summary(app, c, user, target):
-    result = _tri_dashboard_original_summary(app, c, user, target)
+def student_summary(app, c, user, target, **scope):
+    result = _tri_dashboard_original_summary(app, c, user, target, **scope)
     metadata_by_simulation = _tri_simulation_metadata(app, c, target['id'])
     for simulation in result.get('simulations', []):
         metadata = metadata_by_simulation.get(
@@ -5436,3 +5439,80 @@ def _tri_preview(app,c,data):
 # esses nomes não eram reconhecidos: a nota geral era recalculada e a de redação vinha da soma C1–C5.
 _TRI_ALIASES['tri']=set(_TRI_ALIASES['tri'])|{'nota tri geral','tri geral','nota geral tri'}
 _TRI_ALIASES['redaction']=set(_TRI_ALIASES['redaction'])|{'nota da redacao','redacao nota','nota final da redacao'}
+
+
+# === MEU CRONOGRAMA: RESUMO POR ANO LETIVO ===
+# O resumo mostra só os simulados do ano em exibição. O ano anterior aparece apenas como
+# médias (TCT e TRI por área), somando os resultados da própria conta e das contas de
+# anos anteriores vinculadas pela gestão (o vínculo leva todos os resultados daquela conta).
+_year_scope_original_summary = student_summary
+
+
+def _year_scope_linked_accounts(app, c, target_id, year):
+    app.db.execute(c, '''CREATE TABLE IF NOT EXISTS hmay_history_links (
+        target_id TEXT NOT NULL REFERENCES hmay_users(id), year INTEGER NOT NULL,
+        source_id TEXT NOT NULL REFERENCES hmay_users(id), result_id TEXT NOT NULL,
+        PRIMARY KEY(target_id,year,source_id,result_id))''')
+    rows = app.db.execute(
+        c,
+        'SELECT DISTINCT u.id,u.name,u.username,u.role FROM hmay_history_links h '
+        'JOIN hmay_users u ON u.id=h.source_id WHERE h.target_id=? AND h.year=? AND u.id<>? '
+        'ORDER BY u.name,u.username',
+        (target_id, int(year), target_id),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def previous_year_simulations(app, c, user, target, year):
+    """Simulados de `year` da própria conta e das contas vinculadas, com notas TRI."""
+    linked = _year_scope_linked_accounts(app, c, target['id'], year)
+    simulations = []
+    for source in [target] + linked:
+        data = _year_scope_original_summary(app, c, user, source, year=year)
+        simulations.extend(data.get('simulations') or [])
+    return simulations, linked
+
+
+def _year_scope_average(values):
+    values = [float(v) for v in values if v is not None]
+    return None if not values else round(sum(values) / len(values), 1)
+
+
+def previous_year_summary(app, c, user, target, year):
+    simulations, linked = previous_year_simulations(app, c, user, target, year)
+    correct = sum(int(s.get('correct') or 0) for s in simulations)
+    marked = sum(int(s.get('marked') or 0) for s in simulations)
+    areas = {}
+    for sim in simulations:
+        for area in sim.get('areas') or []:
+            name = str(area.get('name') or 'Não informado')
+            bucket = areas.setdefault(name, {'name': name, 'correct': 0, 'marked': 0})
+            bucket['correct'] += int(area.get('correct') or 0)
+            bucket['marked'] += int(area.get('marked') or 0)
+    area_rows = []
+    for bucket in sorted(areas.values(), key=lambda x: F.norm(x['name'])):
+        bucket['accuracy'] = None if not bucket['marked'] else round(100 * bucket['correct'] / bucket['marked'], 1)
+        area_rows.append(bucket)
+    scores = [s.get('triScores') or {} for s in simulations]
+    tri = {key: _year_scope_average(x.get(key) for x in scores)
+           for key in ('general', 'lc', 'ch', 'cn', 'mt', 'redaction')}
+    return {
+        'year': int(year),
+        'simulations': len(simulations),
+        'accuracy': None if not marked else round(100 * correct / marked, 1),
+        'tri': tri,
+        'areas': area_rows,
+        'linkedAccounts': [{'name': x['name'], 'username': x['username'] if x['role'] != 'deleted' else x['id'][:8]}
+                           for x in linked],
+    }
+
+
+def student_summary(app, c, user, target, history_year=None, year=None, **scope):
+    if history_year is not None:
+        return _year_scope_original_summary(app, c, user, target, history_year=history_year)
+    if year is None:
+        year = app.display_year(c, user, target['id'])
+    result = _year_scope_original_summary(app, c, user, target, year=year)
+    result['academicYear'] = int(year)
+    result['previousYear'] = previous_year_summary(app, c, user, target, int(year) - 1)
+    return result

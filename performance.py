@@ -263,9 +263,13 @@ def handle(app,c,user,path,method,data,query,start,HTTPError):
     if response is not None:return response
     if path=='/api/performance'and method=='GET':
         target=query.get('user',[user['id']])[0];app.require_target(user,target,c)
-        rows=db.execute(c,'SELECT id,activity,applied_on,metrics,metadata,version,updated_at FROM hmay_performance WHERE user_id=? ORDER BY applied_on DESC,activity LIMIT 500',(target,)).fetchall()
-        total=db.execute(c,'SELECT COUNT(*) AS n FROM hmay_performance WHERE user_id=?',(target,)).fetchone()['n']
-        return app.reply(start,200,dict(records=SELECT.decorate(app,c,user,[{**dict(r),'metrics':json.loads(r['metrics']),'metadata':json.loads(r['metadata'])}for r in rows]),total=total))
+        # Só o ano em exibição; anos anteriores aparecem como média no resumo do aluno.
+        year=app.display_year(c,user,target) if hasattr(app,'display_year') else None
+        scope=' AND applied_on LIKE ?' if year else ''
+        args=(target,str(year)+'-%') if year else (target,)
+        rows=db.execute(c,'SELECT id,activity,applied_on,metrics,metadata,version,updated_at FROM hmay_performance WHERE user_id=?'+scope+' ORDER BY applied_on DESC,activity LIMIT 500',args).fetchall()
+        total=db.execute(c,'SELECT COUNT(*) AS n FROM hmay_performance WHERE user_id=?'+scope,args).fetchone()['n']
+        return app.reply(start,200,dict(records=SELECT.decorate(app,c,user,[{**dict(r),'metrics':json.loads(r['metrics']),'metadata':json.loads(r['metadata'])}for r in rows]),total=total,year=year))
     if user['role']not in('master','coordenador'):raise HTTPError(403,'A importação em lote é exclusiva do Master e da coordenação.')
     if path=='/api/performance/template'and method=='GET':
         names=dict((norm(n),n)for n in BASE_SUBJECTS)

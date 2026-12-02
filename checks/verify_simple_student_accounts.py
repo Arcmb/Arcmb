@@ -5,8 +5,10 @@ import io
 import tempfile
 import zipfile
 
-from webapp import (App, simple_create_student_accounts, simple_student_login,
-                    simple_student_preview, simple_student_rows)
+import model_data as MODEL_DATA
+import performance as PERF
+from webapp import (App, master_accounts, simple_create_student_accounts, simple_student_login,
+                    simple_student_preview, simple_student_rows, student_classes_by_user)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,9 +59,14 @@ def main():
     loose = simple_student_rows({'text': 'Carla Dias 103\nDavi Reis, 104'})
     require([(s['name'], s['matricula']) for s in loose] == [('Carla Dias', '103'), ('Davi Reis', '104')], 'Space or comma separated lines must be read.')
     csv_rows = simple_student_rows({'file': base64.b64encode('Matrícula;Nome do aluno\n105;Eva Prado\n'.encode('utf-8')).decode(), 'filename': 'alunos.csv'})
-    require(csv_rows == [{'line': 2, 'name': 'Eva Prado', 'matricula': '105'}], 'CSV with columns in any order must be read.')
+    require(csv_rows == [{'line': 2, 'name': 'Eva Prado', 'matricula': '105', 'turma': '', 'acao': ''}],'CSV with columns in any order must be read.')
     xlsx_rows = simple_student_rows({'file': xlsx([['Nome', 'Matrícula'], ['Fábio Belém', 106], ['Gil Sá', '107']]), 'filename': 'alunos.xlsx'})
     require([(s['name'], s['matricula']) for s in xlsx_rows] == [('Fábio Belém', '106'), ('Gil Sá', '107')], 'XLSX must be read.')
+    full = simple_student_rows({'text': 'Nome;Matrícula;Turma;Ação\nAna Souza;101;Qi Med 01;Matrícula\nAna Souza;101;Qi Med 02;\nBruno Lima;102;Qi Med 01;Cancelamento'})
+    require([(s['turma'], s['acao']) for s in full] == [('Qi Med 01', 'Matrícula'), ('Qi Med 02', ''), ('Qi Med 01', 'Cancelamento')],
+            'Turma and Ação columns must be read.')
+    swapped = simple_student_rows({'file': base64.b64encode('Ação;Turma;Matrícula;Nome\ncancelar;Qi Med 01;105;Eva Prado\n'.encode('utf-8')).decode(), 'filename': 'mov.csv'})
+    require(swapped[0]['turma'] == 'Qi Med 01' and swapped[0]['acao'] == 'cancelar', 'Turma/Ação columns may come in any order.')
     try:
         simple_student_rows({'text': 'Nome;Turma\nAna;3A'})
     except ValueError:
@@ -107,15 +114,75 @@ def main():
             else:
                 raise AssertionError('Only Master and coordination may register students.')
 
+            # Turmas: cadastro oficial + alias; um aluno pode ter várias turmas.
+            MODEL_DATA._v36_classes_ensure(app, c)
+            stamp = '2026-01-01T00:00:00'
+            for class_id, name, aliases in [('c1', 'Qi Med 01', '["MED 01"]'), ('c2', 'Qi Med 02', '[]')]:
+                app.db.execute(c, 'INSERT INTO hmay_classes(id,name,norm,aliases,active,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
+                               (class_id, name, PERF.norm(name), aliases, 1, stamp, stamp))
+            moves = [
+                {'line': 2, 'name': 'Davi Reis', 'matricula': '3001', 'turma': 'Qi Med 01', 'acao': 'Matrícula'},
+                {'line': 3, 'name': 'Davi Reis', 'matricula': '3001', 'turma': 'Qi Med 02', 'acao': ''},
+                {'line': 4, 'name': 'Ana Carolina Souza', 'matricula': '2024015', 'turma': 'med 01', 'acao': 'matricula'},
+                {'line': 5, 'name': 'Bruno Lima', 'matricula': '2024016', 'turma': 'Qi Med 03', 'acao': ''},
+                {'line': 6, 'name': 'Eva Prado', 'matricula': '3002', 'turma': 'Qi Med 01', 'acao': 'talvez'},
+                {'line': 7, 'name': 'Bruno Lima', 'matricula': '2024016', 'turma': '', 'acao': 'Cancelamento'},
+                {'line': 8, 'name': 'Davi Reis', 'matricula': '3001', 'turma': 'Qi Med 02', 'acao': 'Matrícula'},
+            ]
+            plan = simple_student_preview(app, c, owner, moves)
+            status = [item['status'] for item in plan['items']]
+            require(status == ['new', 'link', 'link', 'conflict', 'conflict', 'existing', 'duplicate'], f'Unexpected class preview: {status}')
+            require(plan['items'][2]['turma'] == 'Qi Med 01', 'Aliases must resolve to the official class name.')
+            require('não está cadastrada' in plan['items'][3]['reason'], 'Unknown classes must be flagged.')
+            require(plan['items'][6]['status'] == 'duplicate', 'A repeated row for the same class must be ignored.')
+            done = simple_create_student_accounts(app, c, owner, moves, 'Temporaria991!')
+            require(done['summary']['created'] == 1 and done['summary']['linked'] == 2, f'Unexpected class result: {done["summary"]}')
+            davi = done['created'][0]['id']
+            ana = next(x['id'] for x in result['created'] if x['username'] == 'ana.souza.2024015')
+            classes = student_classes_by_user(app, c)
+            require(classes.get(davi) == ['Qi Med 01', 'Qi Med 02'], f'New student must be in both classes: {classes.get(davi)}')
+            require(classes.get(ana) == ['Qi Med 01'], 'Existing student must be linked to the new class.')
+
+            same = simple_student_preview(app, c, owner, [
+                {'line': 2, 'name': 'Ana Carolina Souza', 'matricula': '2024015', 'turma': 'Qi Med 01', 'acao': ''},
+                {'line': 3, 'name': 'Ana Carolina Souza', 'matricula': '2024015', 'turma': 'Qi Med 02', 'acao': ''},
+                {'line': 4, 'name': 'Ana Carolina Souza', 'matricula': '2024015', 'turma': 'Qi Med 02', 'acao': 'Cancelamento'},
+            ])
+            require([x['status'] for x in same['items']] == ['existing', 'link', 'conflict'],
+                    'Same class is ignored, another class is linked, and opposite moves in one list are flagged.')
+
+            # Cancelamento por turma e sem turma; links/cancel não exigem senha.
+            cancel = simple_create_student_accounts(app, c, owner, [
+                {'line': 2, 'name': 'Davi Reis', 'matricula': '3001', 'turma': 'Qi Med 02', 'acao': 'Cancelamento'},
+                {'line': 3, 'name': 'Ana Carolina Souza', 'matricula': '2024015', 'turma': '', 'acao': 'cancelar'},
+                {'line': 4, 'name': 'Zeca Nunes', 'matricula': '4001', 'turma': 'Qi Med 01', 'acao': 'Cancelamento'},
+            ], None)
+            require(cancel['summary']['canceled'] == 2 and cancel['summary']['conflicts'] == 1, f'Unexpected cancel result: {cancel["summary"]}')
+            classes = student_classes_by_user(app, c)
+            require(classes.get(davi) == ['Qi Med 01'] and not classes.get(ana), 'Cancellations must remove only the requested classes.')
+            require(app.db.execute(c, 'SELECT active FROM hmay_users WHERE id=?', (ana,)).fetchone()['active'] == 1,
+                    'Cancelling classes must keep the login active.')
+            again_link = simple_student_preview(app, c, owner, [{'line': 2, 'name': 'Ana Carolina Souza', 'matricula': '2024015', 'turma': 'Qi Med 02', 'acao': ''}])
+            require(again_link['items'][0]['status'] == 'link', 'A cancelled student can be enrolled again.')
+
+            # Turma renomeada continua vinculada; listagem de contas devolve as turmas.
+            app.db.execute(c, "UPDATE hmay_classes SET name='Qi Med Um', norm=? WHERE id='c1'", (PERF.norm('Qi Med Um'),))
+            listed = {a['id']: a for a in master_accounts(app, c, owner)['accounts']}
+            require(listed[davi]['turmas'] == ['Qi Med Um'], f'Account list must show current class names: {listed[davi]["turmas"]}')
+            require(listed[ana]['turmas'] == [], 'Account list must omit cancelled classes.')
+
     js = (ROOT / 'static' / 'simple_accounts_panel.js').read_text(encoding='utf-8')
     for marker in ['Cadastrar alunos (login e senha)', '/api/accounts/simple-preview', '/api/accounts/simple-create',
-                   "acts['simple-accounts-download']", 'primeironome.ultimonome.matricula']:
+                   "acts['simple-accounts-download']", 'primeironome.ultimonome.matricula',
+                   "['Nome','Matrícula','Turma','Ação']", 'Cancelamento', "link:'Vincular à turma'", 'Movimento']:
         require(marker in js, f'Missing simple-account UI marker: {marker}')
     html = (ROOT / 'static' / 'app.html').read_text(encoding='utf-8')
     require('/static/simple_accounts_panel.js?v=' in html, 'Simple account panel script is missing from app.html.')
     webapp = (ROOT / 'webapp.py').read_text(encoding='utf-8')
     require("'simple_accounts_panel.js':'application/javascript; charset=utf-8'" in webapp, 'Simple account panel MIME entry is missing.')
-    print('MEUCRONOGRAMA_SIMPLE_STUDENT_ACCOUNTS_CHECK_OK: login pattern, file/text reading, preview, creation, duplicates and permissions passed.', flush=True)
+    app_js = (ROOT / 'static' / 'app.js').read_text(encoding='utf-8')
+    require("Turmas: '+esc(a.turmas.join(', '))" in app_js, 'Student list must show the student classes.')
+    print('MEUCRONOGRAMA_SIMPLE_STUDENT_ACCOUNTS_CHECK_OK: login pattern, file/text reading, preview, creation, duplicates, classes, cancellations and permissions passed.', flush=True)
 
 
 if __name__ == '__main__':
