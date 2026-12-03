@@ -1136,7 +1136,9 @@ _rx_original_handle = handle
 def handle(app, c, user, path, method, data, query, start, HTTPError):
     if path == '/api/model-data/simulations' and method == 'GET':
         _rx_role_guard(user, HTTPError)
-        return app.reply(start, 200, {'simulations': result_export_simulations(app, c, user)})
+        import school_year as _school_year
+        return app.reply(start, 200, {'simulations': result_export_simulations(app, c, user),
+                                      'currentYear': _school_year.current_year(app, c)})
     if path == '/api/model-data/export-results-json' and method == 'POST':
         _rx_role_guard(user, HTTPError)
         activity_key = F.text(data.get('activityKey'), 250)
@@ -2882,7 +2884,9 @@ def handle(app, c, user, path, method, data, query, start, HTTPError):
             raise HTTPError(403, 'O cadastro de mapas é exclusivo do Master e da coordenação.')
         if method != 'GET':
             raise HTTPError(405, 'Use GET para listar os mapas.')
-        return app.reply(start, 200, {'exams': _exam_metadata.catalogue(app, c, user)})
+        import school_year as _school_year
+        return app.reply(start, 200, {'exams': _exam_metadata.catalogue(app, c, user),
+                                      'currentYear': _school_year.current_year(app, c)})
 
     if path in ('/api/model-data/exam-date-update', '/api/model-data/exam-metadata-update'):
         if method != 'POST':

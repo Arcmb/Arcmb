@@ -167,6 +167,12 @@ def main():
                    "/api/accounts/student-update", "/api/accounts/student-password", 'data-class-pick', 'Solicitar início do ano letivo',
                    'addPasswordEyes', 'Mostrar senha']:
         require(marker in js, f'Missing UI marker: {marker}')
+    export_js = (ROOT / 'static' / 'result_export.js').read_text(encoding='utf-8')
+    for marker in ['result-export-year', 'resultExportCurrentYear', 'ano letivo atual']:
+        require(marker in export_js, f'Export page year filter missing: {marker}')
+    maps_js = (ROOT / 'static' / 'student_summary.js').read_text(encoding='utf-8')
+    for marker in ['exam-list-year', 'renderExamMapList', 'examListCurrentYear']:
+        require(marker in maps_js, f'Exam map list year filter missing: {marker}')
     html = (ROOT / 'static' / 'app.html').read_text(encoding='utf-8')
     require('/static/school_year.js?v=' in html, 'school_year.js must be loaded.')
     require("'school_year.js':'application/javascript; charset=utf-8'" in (ROOT / 'webapp.py').read_text(encoding='utf-8'), 'school_year.js must be served.')

@@ -215,14 +215,32 @@ studentHomeDashboard=function(){
 };
 
 // Dados cadastrais do caderno, editáveis independentemente do arquivo de questões.
+// v3.20.2: a lista mostra um ano por vez (padrão: ano letivo atual).
+let examListYear='';
+let examListCurrentYear='';
+function examListYearOf(exam){return String(exam?.applied_on||'').slice(0,4);}
+function examListYears(){const years=new Set((examCatalogue||[]).map(examListYearOf).filter(y=>/^\d{4}$/.test(y)));if(examListCurrentYear)years.add(examListCurrentYear);return [...years].sort().reverse();}
 async function loadExamMapList(seq){
  try{
   const data=await api('/api/model-data/exam-edit-list');
   if(view!=='exams'||seq!==examSeq)return;
   examCatalogue=data.exams;
+  examListCurrentYear=data.currentYear?String(data.currentYear):'';
+  renderExamMapList();
+ }catch(error){
+  const box=$('#exam-list');
+  if(box&&view==='exams'&&seq===examSeq)box.textContent=error.message;
+ }
+}
+function renderExamMapList(){
   const box=$('#exam-list');
   if(!box)return;
-  box.innerHTML=items(examCatalogue.map(exam=>{
+  const years=examListYears();
+  if(!years.includes(examListYear))examListYear=examListCurrentYear||years[0]||'';
+  const yearField=years.length?'<label class="exam-list-year">Ano<select name="exam-list-year">'+years.map(y=>'<option value="'+esc(y)+'"'+(y===examListYear?' selected':'')+'>'+esc(y)+(y===examListCurrentYear?' (ano letivo atual)':'')+'</option>').join('')+'</select></label>':'';
+  const inYear=(examCatalogue||[]).filter(exam=>examListYearOf(exam)===examListYear);
+  if(!inYear.length){box.innerHTML=yearField+'<p>Nenhum mapa cadastrado em '+esc(examListYear||'—')+'. Escolha outro ano para ver os mapas anteriores.</p>';return;}
+  box.innerHTML=yearField+items(inYear.map(exam=>{
    const attrs='data-id="'+esc(exam.id)+'"';
    const edit=button(exam.canEdit?'Editar dados':'Editar data','exam-metadata-edit','secondary',attrs);
    const complement=exam.canEdit?button('Complementar mapa','exam-edit','secondary',attrs):'';
@@ -234,11 +252,11 @@ async function loadExamMapList(seq){
      ' · '+Number(exam.linkedResults)+' resultado(s) vinculado(s) · versão '+Number(exam.version)+
      '</p></div><div class="actions">'+view+edit+complement+remove+'</div></div>';
   }));
- }catch(error){
-  const box=$('#exam-list');
-  if(box&&view==='exams'&&seq===examSeq)box.textContent=error.message;
- }
 }
+document.addEventListener('change',event=>{
+ if(event.target?.name!=='exam-list-year')return;
+ examListYear=event.target.value;renderExamMapList();
+});
 
 acts['exam-metadata-edit']=el=>{
  const exam=examCatalogue.find(row=>row.id===el.dataset.id);
