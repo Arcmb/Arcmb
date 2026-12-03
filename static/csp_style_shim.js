@@ -24,6 +24,10 @@
   root.querySelectorAll('[style]').forEach(apply);
  }
  window.qiApplyInlineStyles=scan;
+ // v3.26.0: imagem com data-fallback troca para a reserva se não carregar (substitui onerror inline).
+ function fallback(img){if(img.dataset.fallbackDone)return;img.dataset.fallbackDone='1';img.src=img.dataset.fallback;}
+ function watchImages(){document.querySelectorAll('img[data-fallback]').forEach(img=>{if(img.complete&&img.naturalWidth===0)fallback(img);else img.addEventListener('error',()=>fallback(img),{once:true});});}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',watchImages,{once:true});else watchImages();
  const observer=new MutationObserver(list=>{
   for(const m of list){
    if(m.type==='attributes')apply(m.target);

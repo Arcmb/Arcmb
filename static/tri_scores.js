@@ -1,4 +1,6 @@
 "use strict";
+// v3.26.0: datas AAAA-MM-DD aparecem como DD/MM/AAAA.
+function triDate(v){const t=String(v||'');return /^\d{4}-\d{2}-\d{2}$/.test(t)&&typeof br==='function'?br(t):t;}
 // Importação opcional de Ranking/Ranking Geral e exibição das notas TRI.
 let triImportDraft=null,triImportBusy=false,triImportPreviewData=null;
 
@@ -163,7 +165,7 @@ function triStudentPanel(d){
  const areas=(latest.triByArea||[]).filter(x=>triScore(x.score)!==null);
  if(triScore(latest.tri)===null&&!areas.length)return `<div class="student-tri-panel notice"><strong>Nota TRI ainda não vinculada.</strong> Os acertos/TCT já estão disponíveis. O Master ou Coordenador pode importar a aba Ranking Geral na página Importar resultados.</div>`;
  const areaCards=areas.map(x=>`<div><strong>${triFormat(x.score)}</strong><span>${esc(x.name)}</span></div>`).join('');
- const evolution=(summary.evolution||[]).map((x,index)=>{const height=Math.max(5,Math.min(100,studentHomeNumber(x.score)/10));return `<div class="student-home-evolution-item" title="${esc(x.activity||'Simulado')} · ${esc(x.date||'')} · TRI ${triFormat(x.score)}"><span class="student-home-evolution-value">${triFormat(x.score,0)}</span><div class="student-home-evolution-track tri-track"><span style="height:${height}%"></span></div><small>${index+1}º</small></div>`;}).join('');
+ const evolution=(summary.evolution||[]).map((x,index)=>{const height=Math.max(5,Math.min(100,studentHomeNumber(x.score)/10));return `<div class="student-home-evolution-item" title="${esc(x.activity||'Simulado')} · ${esc(triDate(x.date))} · TRI ${triFormat(x.score)}"><span class="student-home-evolution-value">${triFormat(x.score,0)}</span><div class="student-home-evolution-track tri-track"><span style="height:${height}%"></span></div><small>${index+1}º</small></div>`;}).join('');
  return `<div class="student-tri-panel"><div class="student-tri-head"><div><p class="eyebrow">Escala TRI</p><h3>Nota do simulado</h3></div><div class="student-tri-main"><strong>${triFormat(latest.tri)}</strong><span>TRI geral${triScore(latest.ranking)!==null?' · ranking '+triFormat(latest.ranking,0):''}</span></div></div><div class="student-home-mini-stats tri-area-grid">${areaCards}</div>${evolution?`<h4>Evolução da nota TRI</h4><div class="student-home-evolution">${evolution}</div>`:''}<p class="micro">TCT/acertos e TRI são indicadores diferentes: os acertos mostram o domínio dos itens; a TRI mantém a nota informada no ranking do simulado.</p></div>`;
 }
 
@@ -416,7 +418,7 @@ function triDashboardFilterHtml(simulations){
  const allChecked=triDashboardAvailableKeys.length>0&&triDashboardSelectedKeys.size===triDashboardAvailableKeys.length;
  const items=triDashboardSort(simulations,false).map(sim=>{
   const key=triDashboardKey(sim),checked=triDashboardSelectedKeys.has(key)?' checked':'';
-  return '<label class="tri-dashboard-filter-item"><input type="checkbox" data-tri-dashboard-key="'+encodeURIComponent(key)+'"'+checked+'><span><strong>'+esc(sim.activity||'Simulado')+'</strong><small>'+esc(sim.date||'')+'</small></span></label>';
+  return '<label class="tri-dashboard-filter-item"><input type="checkbox" data-tri-dashboard-key="'+encodeURIComponent(key)+'"'+checked+'><span><strong>'+esc(sim.activity||'Simulado')+'</strong><small>'+esc(triDate(sim.date))+'</small></span></label>';
  }).join('');
  return '<section class="tri-dashboard-filter"><div class="tri-dashboard-filter-head"><div><h4>Simulados exibidos</h4><p class="micro">Selecione um, vários ou todos. Isso permite comparar apenas provas com parametrizações compatíveis.</p></div><label class="tri-dashboard-all"><input type="checkbox" data-tri-dashboard-all'+(allChecked?' checked':'')+'> Todos</label></div><div class="tri-dashboard-filter-grid">'+items+'</div></section>';
 }
@@ -432,7 +434,7 @@ function triDashboardMetricCards(sim){
 }
 function triDashboardComparison(rows){
  const body=triDashboardSort(rows,true).map(sim=>
-  '<tr><td><strong>'+esc(sim.activity||'Simulado')+'</strong><br><small>'+esc(sim.date||'')+'</small></td>'+
+  '<tr><td><strong>'+esc(sim.activity||'Simulado')+'</strong><br><small>'+esc(triDate(sim.date))+'</small></td>'+
   '<td>'+triDashFormat(triDashboardScore(sim,'general'))+'</td>'+
   '<td>'+triDashFormat(triDashboardScore(sim,'lc'))+'</td>'+
   '<td>'+triDashFormat(triDashboardScore(sim,'ch'))+'</td>'+
@@ -451,7 +453,7 @@ function triDashboardSeries(rows,key,label,digits=1){
   return '<div class="tri-dashboard-series-item" title="'+esc((sim.activity||'Simulado')+' · '+(sim.date||''))+'">'+
    '<span class="tri-dashboard-series-value">'+triDashFormat(value,digits)+'</span>'+
    '<div class="tri-dashboard-series-track"><span style="height:'+height+'%"></span></div>'+
-   '<small>'+esc(sim.activity||'Simulado')+'</small><em>'+esc(sim.date||'')+'</em></div>';
+   '<small>'+esc(sim.activity||'Simulado')+'</small><em>'+esc(triDate(sim.date))+'</em></div>';
  }).join('');
  return '<article class="tri-dashboard-series"><h4>'+esc(label)+'</h4><div class="tri-dashboard-series-chart">'+bars+'</div></article>';
 }
@@ -477,7 +479,7 @@ function triDashboardRedactionHistory(simulations){
  });
  if(!rows.length)return '<section class="tri-redaction-history"><h4>Histórico de redações</h4><div class="notice">Ainda não há redações importadas para este aluno.</div></section>';
  const body=rows.map(sim=>
-  '<tr><td><strong>'+esc(sim.activity||'Simulado')+'</strong><br><small>'+esc(sim.date||'')+'</small></td>'+
+  '<tr><td><strong>'+esc(sim.activity||'Simulado')+'</strong><br><small>'+esc(triDate(sim.date))+'</small></td>'+
   '<td>'+esc(triDashboardRedactionValue(sim,'theme')||'—')+'</td>'+
   '<td><strong>'+triDashFormat(triDashboardRedactionValue(sim,'score'),0)+'</strong></td>'+
   ['c1','c2','c3','c4','c5'].map(k=>'<td>'+triDashFormat(triDashboardRedactionValue(sim,k),0)+'</td>').join('')+
@@ -493,7 +495,7 @@ triStudentPanel=function(d){
  const latest=triDashboardSort(selected,false)[0]||null;
  const filter=triDashboardFilterHtml(simulations);
  const selectedBlock=latest?
-  '<div class="tri-dashboard-current"><div><p class="eyebrow">Simulado em destaque</p><h3>'+esc(latest.activity||'Simulado')+'</h3><p>'+esc(latest.date||'')+(latest.color?' · prova '+esc(latest.color):'')+'</p></div>'+triDashboardMetricCards(latest)+'</div>'+
+  '<div class="tri-dashboard-current"><div><p class="eyebrow">Simulado em destaque</p><h3>'+esc(latest.activity||'Simulado')+'</h3><p>'+esc(triDate(latest.date))+(latest.color?' · prova '+esc(latest.color):'')+'</p></div>'+triDashboardMetricCards(latest)+'</div>'+
   triDashboardComparison(selected)+triDashboardEvolution(selected):
   '<div class="notice warning">Selecione ao menos um simulado para visualizar as notas.</div>';
  return '<section class="card student-tri-panel tri-dashboard-panel"><div class="tri-dashboard-title"><div><p class="eyebrow">Escala TRI</p><h2>Notas e evolução TRI</h2></div></div>'+filter+selectedBlock+triDashboardRedactionHistory(simulations)+'<p class="micro">TRI e acertos/TCT são indicadores diferentes. Use a seleção acima para evitar comparar simulados com parametrizações incompatíveis.</p></section>';
@@ -545,7 +547,7 @@ triStudentPanel=function(d){
    triDashboardComparison(selected)+triDashboardEvolution(selected);
  }
  const latestBlock=latest?
-  '<section class="tri-dashboard-latest"><div><p class="eyebrow">Último simulado realizado</p><h3>'+esc(latest.activity||'Simulado')+'</h3><p>'+esc(latest.date||'')+(latest.color?' · prova '+esc(latest.color):'')+'</p></div>'+triDashboardMetricCards(latest)+'</section>':'';
+  '<section class="tri-dashboard-latest"><div><p class="eyebrow">Último simulado realizado</p><h3>'+esc(latest.activity||'Simulado')+'</h3><p>'+esc(triDate(latest.date))+(latest.color?' · prova '+esc(latest.color):'')+'</p></div>'+triDashboardMetricCards(latest)+'</section>':'';
  return '<section class="card student-tri-panel tri-dashboard-panel"><div class="tri-dashboard-title"><div><p class="eyebrow">Escala TRI</p><h2>Notas e evolução TRI</h2></div></div>'+
   latestBlock+filter+selectedBlock+triDashboardRedactionHistory(simulations)+
   '<p class="micro">TRI e acertos/TCT são indicadores diferentes. As médias e gráficos consideram somente os simulados selecionados acima.</p></section>';

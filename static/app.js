@@ -26,7 +26,9 @@ function toast(message,error=false){const t=$('#toast');t.textContent=message;t.
 function status(text,error=false){$('#save-status').textContent=text;$('#save-status').className=error?'form-error':'';}
 function safeLeave(){return !dirty||confirm('Há alterações não salvas. Deseja sair e descartá-las?');}
 async function api(url,data){
- const r=await fetch(url,{method:data===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:data===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:data===undefined?undefined:JSON.stringify(data)});
+ let r;
+ try{r=await fetch(url,{method:data===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:data===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:data===undefined?undefined:JSON.stringify(data)});}
+ catch(_){/*v3.26.0: sem conexão, a mensagem do navegador vinha em inglês ("Failed to fetch")*/const failure=new Error('Sem conexão com o servidor. Confira a internet e tente de novo.');failure.status=0;throw failure;}
  const result=await r.json().catch(()=>({error:'Resposta inesperada do servidor.'}));
  if(!r.ok){if(r.status===401){status('Sessão expirada · entre novamente',true);throw new Error('Sessão expirada. Suas alterações não foram salvas. Reabra o site e entre novamente.');}if(r.status===409)status('Conflito de versão · atualize antes de salvar',true);const failure=new Error(result.error||'Não foi possível concluir.');failure.status=r.status;failure.data=result;throw failure;}return result;
 }

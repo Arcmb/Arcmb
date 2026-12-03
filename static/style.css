@@ -370,3 +370,21 @@ html,body{background:#fff!important}
 .missing-classes-all label{min-width:240px}
 .missing-classes-panel select{min-width:200px}
 .missing-classes-panel.compact{padding-top:14px;padding-bottom:14px}.missing-classes-summary{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}.missing-classes-summary p{margin:0}.missing-classes-scroll{max-height:55vh;overflow:auto}
+
+/* === v3.26.0: contraste e legibilidade (WCAG AA) — só na tela; a impressão mantém seus tamanhos === */
+@media screen{
+:root{--primary:#ad4a58;--purple:#ad4a58}
+.primary,nav button.active{background:#ad4a58}
+.primary:hover{background:#953d4a}
+body{font-size:16px}
+/* Texto corrido e legendas: no mínimo 13px. */
+small,.micro,header small,.sidebar-foot,.select-account,.stat span,.item-actions button,.time,pre,.study-week-nav span,.review-calendar-legend,.review-history-filters label,.review-history-caption,.subject-order-card label,.discipline-color-chip,.account-search-wrap,.rt-count,.rt-controls label,.rt-legend,.rt-summary,.rt-history td,.rt-start-actions label,.exam-detail-numbers,.import-fix-message,.use-guide-kicker{font-size:13px}
+/* Rótulos compactos (maiúsculas, chips dentro de tabelas e grades): no mínimo 12px. */
+.eyebrow,.tag,th,.week-grid .cell,.grid-event,.review-calendar-table th,.review-calendar-table th span,.review-calendar-table th small,.review-cal-chip,.review-date-chip,.learner-session-discipline,.qi-review-legend span,.qi-review-matrix th,.qi-review-chip,.qi-date-pill,.rt-matrix thead th,.rt-matrix th small,.rt-matrix th span,.rt-matrix td.rt-subject small,.rt-matrix td.rt-subject strong,.rt-event strong,.rt-event small,.rt-history th,.nav-number{font-size:12px}
+.wordmark small{font-size:10px}
+/* Regras compactas com !important na tabela de revisões e valores dos gráficos (em rem). */
+.rt-matrix th small,.rt-matrix td.rt-subject small,.rt-event small,.rt-event strong{font-size:12px!important}
+.student-home-ring span,.student-home-evolution-value,.student-home-evolution-item em,.tri-home-evolution-item em,.tri-dashboard-series-item em{font-size:12px}
+/* Legendas em cinza-azulado da tabela de revisões abaixo de 4,5:1. */
+.rt-panel-head p,.rt-legend,.rt-matrix td.rt-subject small,.rt-summary,.rt-matrix thead th,.rt-matrix th span,.rt-actions small{color:#4e6377}
+}

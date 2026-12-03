@@ -1,4 +1,6 @@
 "use strict";
+// v3.26.0: datas AAAA-MM-DD aparecem como DD/MM/AAAA nas telas do aluno.
+function ssDate(v){const t=String(v||'');return /^\d{4}-\d{2}-\d{2}$/.test(t)&&typeof br==='function'?br(t):t;}
 // Resumo individual integrado à página Desempenho.
 let studentSummaryCache=new Map();
 let studentSummaryLoading=new Set();
@@ -25,8 +27,8 @@ function studentSummaryPanel(){
  const d=studentSummaryCache.get(id);if(d?.error)return `<section class="card"><h2>Resumo individual</h2><div class="notice warning">${esc(d.error)}</div>${button('Tentar novamente','student-summary-refresh','secondary')}</section>`;
  const s=d.study||{},p=d.performance||{};
  const subjects=(s.bySubject||[]).map(x=>`<tr><td>${esc(x.name)}</td><td>${x.studied||0}/${x.contents||0}</td><td>${studentSummaryMinutes(x.actualMinutes||0)}</td><td>${studentSummaryMinutes(x.plannedMinutes||0)}</td></tr>`).join('');
- const sims=(d.simulations||[]).map(x=>`<tr><td>${esc(x.activity)}</td><td>${esc(x.date)}</td><td>${esc(x.color||'—')}</td><td>${x.correct||0}/${x.valid||0}</td><td>${studentSummaryPercent(x.accuracy)}</td></tr>`).join('');
- const recent=(s.recentContents||[]).map(x=>`<li><strong>${esc(x.title)}</strong>${x.subject?' · '+esc(x.subject):''}${x.topic?' · '+esc(x.topic):''}<br><small>${x.status==='studied'?'Estudado':'Planejado'}${x.studiedOn?' em '+esc(x.studiedOn):''}</small></li>`).join('');
+ const sims=(d.simulations||[]).map(x=>`<tr><td>${esc(x.activity)}</td><td>${esc(ssDate(x.date))}</td><td>${esc(x.color||'—')}</td><td>${x.correct||0}/${x.valid||0}</td><td>${studentSummaryPercent(x.accuracy)}</td></tr>`).join('');
+ const recent=(s.recentContents||[]).map(x=>`<li><strong>${esc(x.title)}</strong>${x.subject?' · '+esc(x.subject):''}${x.topic?' · '+esc(x.topic):''}<br><small>${x.status==='studied'?'Estudado':'Planejado'}${x.studiedOn?' em '+esc(ssDate(x.studiedOn)):''}</small></li>`).join('');
  return `<section class="card student-summary-card"><div class="item"><div><h2>Resumo individual de ${esc(d.student?.name||'aluno')}</h2><p>Conteúdos, tempo registrado e simulados consolidados no mesmo perfil.</p></div><div class="item-actions">${button('Atualizar resumo','student-summary-refresh','secondary')}</div></div><div class="stats"><div class="stat"><strong>${s.studied||0}/${s.contents||0}</strong><span>conteúdos estudados</span></div><div class="stat"><strong>${p.simulations||0}</strong><span>simulados</span></div><div class="stat"><strong>${p.correct||0}</strong><span>acertos acumulados</span></div><div class="stat"><strong>${studentSummaryPercent(p.accuracy)}</strong><span>aproveitamento</span></div><div class="stat"><strong>${studentSummaryMinutes(s.actualMinutes||0)}</strong><span>tempo registrado</span></div></div>${subjects?`<h3>Estudo por disciplina</h3><div class="table-wrap"><table><thead><tr><th>Disciplina</th><th>Conteúdos estudados</th><th>Tempo realizado</th><th>Tempo planejado</th></tr></thead><tbody>${subjects}</tbody></table></div>`:'<div class="notice">Ainda não há conteúdos de estudo cadastrados.</div>'}${sims?`<h3>Simulados realizados</h3><div class="table-wrap"><table><thead><tr><th>Simulado</th><th>Data</th><th>Cor</th><th>Acertos</th><th>Aproveitamento</th></tr></thead><tbody>${sims}</tbody></table></div>`:'<div class="notice">Ainda não há simulados associados a este perfil.</div>'}${(d.aggregates?.area||[]).length?`<h3>Desempenho acumulado por área</h3><div class="table-wrap"><table><thead><tr><th>Área</th><th>Acertos</th><th>Erros</th><th>Aproveitamento</th><th>Cobertura</th></tr></thead><tbody>${studentSummaryRows(d.aggregates.area)}</tbody></table></div>`:''}${(d.aggregates?.discipline||[]).length?`<h3>Desempenho acumulado por disciplina</h3><div class="table-wrap"><table><thead><tr><th>Disciplina</th><th>Acertos</th><th>Erros</th><th>Aproveitamento</th><th>Cobertura</th></tr></thead><tbody>${studentSummaryRows(d.aggregates.discipline,30)}</tbody></table></div>`:''}${recent?`<details><summary>Conteúdos mais recentes</summary><ul>${recent}</ul></details>`:''}<details><summary>Detalhamento por tópico, assunto e habilidade</summary>${['topic','subject','skill'].map(k=>{const title={topic:'Tópicos',subject:'Assuntos',skill:'Habilidades'}[k],rows=studentSummaryRows(d.aggregates?.[k]||[],40);return rows?`<h4>${title}</h4><div class="table-wrap"><table><thead><tr><th>Classificação</th><th>Acertos</th><th>Erros</th><th>Aproveitamento</th><th>Cobertura</th></tr></thead><tbody>${rows}</tbody></table></div>`:'';}).join('')}</details></section>`;
 }
 
@@ -56,7 +58,7 @@ function studentHomeBar(item,label){
 function studentHomeEvolution(simulations){
  const rows=[...(simulations||[])].reverse().slice(-10);
  if(!rows.length)return '<div class="notice">O primeiro simulado ainda não foi associado a este perfil.</div>';
- const bars=rows.map((x,index)=>{const accuracy=studentHomeAccuracy(x),height=Math.max(8,Math.min(100,accuracy===null?0:accuracy));return `<div class="student-home-evolution-item" title="${esc(x.activity||'Simulado')} · ${esc(x.date||'')} · ${studentHomePct(accuracy)}"><span class="student-home-evolution-value">${studentHomePct(accuracy)}</span><div class="student-home-evolution-track"><span style="height:${height}%"></span></div><small>${index+1}º</small></div>`;}).join('');
+ const bars=rows.map((x,index)=>{const accuracy=studentHomeAccuracy(x),height=Math.max(8,Math.min(100,accuracy===null?0:accuracy));return `<div class="student-home-evolution-item" title="${esc(x.activity||'Simulado')} · ${esc(ssDate(x.date))} · ${studentHomePct(accuracy)}"><span class="student-home-evolution-value">${studentHomePct(accuracy)}</span><div class="student-home-evolution-track"><span style="height:${height}%"></span></div><small>${index+1}º</small></div>`;}).join('');
  return `<div class="student-home-evolution">${bars}</div><p class="micro">${rows.length===1?'Este resultado é o ponto de partida. A evolução aparecerá quando novos simulados forem importados.':'Cada coluna representa um simulado, em ordem cronológica.'}</p>`;
 }
 function studentHomeRankRows(rows,mode='need',limit=5){
@@ -77,7 +79,7 @@ function studentHomeDashboard(){
  const strengths=studentHomeRankRows(d.aggregates?.discipline||[],'strength',4);
  const latestAccuracy=latest?studentHomeAccuracy(latest):null;
  const ring=latest?`<div class="student-home-ring" style="--student-progress:${Math.max(0,Math.min(100,latestAccuracy||0))}%"><div><strong>${studentHomePct(latestAccuracy)}</strong><span>aproveitamento</span></div></div>`:`<div class="student-home-ring is-empty"><div><strong>—</strong><span>sem simulado</span></div></div>`;
- const latestText=latest?`<p class="eyebrow">Resultado mais recente</p><h3>${esc(latest.activity||'Simulado')}</h3><p>${esc(latest.date||'Data não informada')} · prova ${esc(latest.color||'sem cor')} ${latest.language?'· '+esc(latest.language):''}</p><p class="student-home-score"><strong>${latest.correct||0}</strong><span>acertos em ${latest.valid||0} questões válidas</span></p>`:`<p class="eyebrow">Desempenho acadêmico</p><h3>Nenhum simulado vinculado</h3><p>Quando um resultado for importado para esta conta, ele aparecerá aqui automaticamente.</p>`;
+ const latestText=latest?`<p class="eyebrow">Resultado mais recente</p><h3>${esc(latest.activity||'Simulado')}</h3><p>${esc(latest.date?ssDate(latest.date):'Data não informada')} · prova ${esc(latest.color||'sem cor')} ${latest.language?'· '+esc(latest.language):''}</p><p class="student-home-score"><strong>${latest.correct||0}</strong><span>acertos em ${latest.valid||0} questões válidas</span></p>`:`<p class="eyebrow">Desempenho acadêmico</p><h3>Nenhum simulado vinculado</h3><p>Quando um resultado for importado para esta conta, ele aparecerá aqui automaticamente.</p>`;
  const areaHtml=latestAreas.length?latestAreas.map(x=>studentHomeBar(x,studentHomeAreaName(x.name))).join(''):'<div class="notice">O simulado atual ainda não possui divisão por área disponível.</div>';
  const priorityHtml=priorities.length?priorities.map(x=>studentHomeBar(x,x.name)).join(''):'<div class="notice">Ainda não há base suficiente para indicar prioridades por disciplina.</div>';
  const strengthHtml=strengths.length?strengths.map(x=>`<span class="student-home-chip"><strong>${esc(x.name)}</strong> ${studentHomePct(x.accuracy)}</span>`).join(''):'<span class="micro">Os destaques aparecerão após a primeira análise por disciplina.</span>';
@@ -124,10 +126,10 @@ studentHomeEvolution=function(simulations){
  if(!rows.length)return '<div class="notice">As notas TRI aparecerão aqui depois da importação.</div>';
  const bars=rows.map(sim=>{
   const value=triHomeScore(sim,'general'),height=Math.max(5,Math.min(100,(value/1000)*100));
-  return '<div class="student-home-evolution-item tri-home-evolution-item" title="'+esc((sim.activity||'Simulado')+' · '+(sim.date||''))+'">'+
+  return '<div class="student-home-evolution-item tri-home-evolution-item" title="'+esc((sim.activity||'Simulado')+' · '+ssDate(sim.date))+'">'+
    '<span class="student-home-evolution-value">'+triHomeFmt(value,0)+'</span>'+
    '<div class="student-home-evolution-track tri-track"><span style="height:'+height+'%"></span></div>'+
-   '<small>'+esc(sim.activity||'Simulado')+'</small><em>'+esc(sim.date||'')+'</em></div>';
+   '<small>'+esc(sim.activity||'Simulado')+'</small><em>'+esc(ssDate(sim.date))+'</em></div>';
  }).join('');
  return '<div class="student-home-evolution tri-home-evolution">'+bars+'</div><p class="micro">TRI geral em ordem cronológica pela data de aplicação.</p>';
 };
@@ -147,7 +149,7 @@ studentHomeDashboard=function(){
   ['cn','Natureza',1],['mt','Matemática',1],['redaction','Redação',0]
  ];
  const cards=metrics.map(item=>'<div><strong>'+triHomeFmt(triHomeScore(latest,item[0]),item[2])+'</strong><span>'+item[1]+'</span></div>').join('');
- const block='<div class="student-home-columns tri-home-tri-columns"><div class="student-home-block tri-home-tri-block"><div class="tri-home-tri-head"><div><h3>TRI por área</h3><p class="micro">'+esc(latest.activity||'Simulado')+' · '+esc(latest.date||'')+'</p></div></div><div class="student-home-mini-stats tri-home-tri-grid">'+cards+'</div></div></div>';
+ const block='<div class="student-home-columns tri-home-tri-columns"><div class="student-home-block tri-home-tri-block"><div class="tri-home-tri-head"><div><h3>TRI por área</h3><p class="micro">'+esc(latest.activity||'Simulado')+' · '+esc(ssDate(latest.date))+'</p></div></div><div class="student-home-mini-stats tri-home-tri-grid">'+cards+'</div></div></div>';
  const marker='<div class="student-home-columns"><div class="student-home-block"><h3>Trilha de aprendizagem</h3>';
  return base.includes(marker)?base.replace(marker,block+marker):base+block;
 };
@@ -170,7 +172,7 @@ function prLatestDisciplinesHtml(sim){
   return aa-bb||String(a?.name||'').localeCompare(String(b?.name||''),'pt-BR');
  });
  if(!rows.length)return '<div class="notice">O simulado mais recente ainda não possui divisão por disciplina disponível.</div>';
- return '<p class="micro">Todas as disciplinas de '+esc(sim.activity||'Simulado')+' · '+esc(sim.date||'')+'.</p>'+
+ return '<p class="micro">Todas as disciplinas de '+esc(sim.activity||'Simulado')+' · '+esc(ssDate(sim.date))+'.</p>'+
   rows.map(x=>studentHomeBar(x,x.name)).join('');
 }
 const prDashboardBeforeV34=studentHomeDashboard;
@@ -469,10 +471,10 @@ function managementAreaHtml(rows){
 function managementSimulationChart(rows){
  const ordered=[...(rows||[])].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
  if(!ordered.length)return '<div class="notice">Nenhum simulado com resultados nos filtros selecionados.</div>';
- return '<div class="management-sim-chart">'+ordered.map(x=>{const acc=Math.max(4,Math.min(100,Number(x.accuracy||0))),tri=Math.max(4,Math.min(100,Number(x.triGeneral||0)/10));return '<div class="management-sim-col" title="'+esc((x.activity||'Simulado')+' · '+(x.date||''))+'"><div class="management-dual-bars"><span class="tct" style="height:'+acc+'%"></span><span class="tri" style="height:'+tri+'%"></span></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(x.date||'')+'</small><em>'+managementInt(x.participants)+' participantes</em></div>';}).join('')+'</div><div class="management-legend"><span><i class="tct"></i>TCT %</span><span><i class="tri"></i>TRI geral ÷ 10</span></div>';
+ return '<div class="management-sim-chart">'+ordered.map(x=>{const acc=Math.max(4,Math.min(100,Number(x.accuracy||0))),tri=Math.max(4,Math.min(100,Number(x.triGeneral||0)/10));return '<div class="management-sim-col" title="'+esc((x.activity||'Simulado')+' · '+(x.date||''))+'"><div class="management-dual-bars"><span class="tct" style="height:'+acc+'%"></span><span class="tri" style="height:'+tri+'%"></span></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(ssDate(x.date))+'</small><em>'+managementInt(x.participants)+' participantes</em></div>';}).join('')+'</div><div class="management-legend"><span><i class="tct"></i>TCT %</span><span><i class="tri"></i>TRI geral ÷ 10</span></div>';
 }
 function managementSimulationTable(rows){
- const body=(rows||[]).map(x=>'<tr><td><strong>'+esc(x.activity||'Simulado')+'</strong><br><small>'+esc(x.date||'')+'</small></td><td>'+managementInt(x.participants)+'</td><td>'+managementInt(x.correct)+'/'+managementInt(x.valid)+'</td><td>'+managementFmt(x.accuracy,1,'%')+'</td><td>'+managementFmt(x.triGeneral,1)+'</td><td>'+managementFmt(x.lc,1)+'</td><td>'+managementFmt(x.ch,1)+'</td><td>'+managementFmt(x.cn,1)+'</td><td>'+managementFmt(x.mt,1)+'</td><td>'+managementFmt(x.redaction,1)+'</td></tr>').join('');
+ const body=(rows||[]).map(x=>'<tr><td><strong>'+esc(x.activity||'Simulado')+'</strong><br><small>'+esc(ssDate(x.date))+'</small></td><td>'+managementInt(x.participants)+'</td><td>'+managementInt(x.correct)+'/'+managementInt(x.valid)+'</td><td>'+managementFmt(x.accuracy,1,'%')+'</td><td>'+managementFmt(x.triGeneral,1)+'</td><td>'+managementFmt(x.lc,1)+'</td><td>'+managementFmt(x.ch,1)+'</td><td>'+managementFmt(x.cn,1)+'</td><td>'+managementFmt(x.mt,1)+'</td><td>'+managementFmt(x.redaction,1)+'</td></tr>').join('');
  return body?'<div class="table-wrap"><table><thead><tr><th>Simulado</th><th>Participantes</th><th>Acertos</th><th>TCT</th><th>TRI geral</th><th>LC</th><th>CH</th><th>CN</th><th>MT</th><th>Redação</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<div class="notice">Sem resultados para listar.</div>';
 }
 function managementClassTable(rows){
@@ -502,7 +504,7 @@ managementSimulationChart=function(rows){
  if(!ordered.length)return '<div class="notice">Nenhum simulado com resultados nos filtros selecionados.</div>';
  const cols=ordered.map(x=>{
   const tri=Number(x.triGeneral),hasTri=Number.isFinite(tri),height=hasTri?Math.max(3,Math.min(100,tri/10)):0;
-  return '<div class="management-score-col"><span class="management-score-value">'+(hasTri?managementFmt(tri,1):'—')+'</span><div class="management-score-track"><span style="height:'+height+'%"></span></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(x.date||'')+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
+  return '<div class="management-score-col"><span class="management-score-value">'+(hasTri?managementFmt(tri,1):'—')+'</span><div class="management-score-track"><span style="height:'+height+'%"></span></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(ssDate(x.date))+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
  }).join('');
  return '<div class="management-score-chart"><div class="management-scale"><span>1000</span><span>750</span><span>500</span><span>250</span><span>0</span></div><div class="management-score-columns">'+cols+'</div></div><p class="micro">Nota TRI geral média em escala de 0 a 1000. O percentual de acertos aparece como informação complementar.</p>';
 };
@@ -517,7 +519,7 @@ managementAreaHtml=function(rows){
 };
 
 managementSimulationTable=function(rows){
- const body=(rows||[]).map(x=>'<tr><td><strong>'+esc(x.activity||'Simulado')+'</strong><br><small>'+esc(x.date||'')+'</small></td><td>'+managementInt(x.participants)+'</td><td>'+managementFmt(x.accuracy,1,'%')+'</td><td>'+managementFmt(x.triGeneral,1)+'</td><td>'+managementFmt(x.lc,1)+'</td><td>'+managementFmt(x.ch,1)+'</td><td>'+managementFmt(x.cn,1)+'</td><td>'+managementFmt(x.mt,1)+'</td><td>'+managementFmt(x.redaction,1)+'</td></tr>').join('');
+ const body=(rows||[]).map(x=>'<tr><td><strong>'+esc(x.activity||'Simulado')+'</strong><br><small>'+esc(ssDate(x.date))+'</small></td><td>'+managementInt(x.participants)+'</td><td>'+managementFmt(x.accuracy,1,'%')+'</td><td>'+managementFmt(x.triGeneral,1)+'</td><td>'+managementFmt(x.lc,1)+'</td><td>'+managementFmt(x.ch,1)+'</td><td>'+managementFmt(x.cn,1)+'</td><td>'+managementFmt(x.mt,1)+'</td><td>'+managementFmt(x.redaction,1)+'</td></tr>').join('');
  return body?'<div class="table-wrap"><table><thead><tr><th>Simulado</th><th>Participantes</th><th>% acertos</th><th>TRI geral</th><th>LC</th><th>CH</th><th>CN</th><th>MT</th><th>Redação</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<div class="notice">Sem resultados para listar.</div>';
 };
 
@@ -603,7 +605,7 @@ managementClassTable=function(rows){
 };
 managementSimulationTable=function(rows){
  const sorted=managementSortRows(rows,managementSimulationSort);
- const body=sorted.map(x=>'<tr><td><strong>'+esc(x.activity||'Simulado')+'</strong><br><small>'+esc(x.date||'')+'</small></td><td>'+managementInt(x.participants)+'</td><td>'+managementFmt(x.accuracy,1,'%')+'</td><td>'+managementFmt(x.triGeneral,1)+'</td><td>'+managementFmt(x.lc,1)+'</td><td>'+managementFmt(x.ch,1)+'</td><td>'+managementFmt(x.cn,1)+'</td><td>'+managementFmt(x.mt,1)+'</td><td>'+managementFmt(x.redaction,1)+'</td></tr>').join('');
+ const body=sorted.map(x=>'<tr><td><strong>'+esc(x.activity||'Simulado')+'</strong><br><small>'+esc(ssDate(x.date))+'</small></td><td>'+managementInt(x.participants)+'</td><td>'+managementFmt(x.accuracy,1,'%')+'</td><td>'+managementFmt(x.triGeneral,1)+'</td><td>'+managementFmt(x.lc,1)+'</td><td>'+managementFmt(x.ch,1)+'</td><td>'+managementFmt(x.cn,1)+'</td><td>'+managementFmt(x.mt,1)+'</td><td>'+managementFmt(x.redaction,1)+'</td></tr>').join('');
  return body?'<div class="table-wrap"><table><thead><tr><th>'+managementSortButton('Simulado','simulation','activity',managementSimulationSort)+'</th><th>'+managementSortButton('Participantes','simulation','participants',managementSimulationSort)+'</th><th>'+managementSortButton('% acertos','simulation','accuracy',managementSimulationSort)+'</th><th>'+managementSortButton('TRI geral','simulation','triGeneral',managementSimulationSort)+'</th><th>LC</th><th>CH</th><th>CN</th><th>MT</th><th>Redação</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<div class="notice">Sem resultados para listar.</div>';
 };
 acts['management-sort']=el=>{
@@ -618,7 +620,7 @@ managementSimulationChart=function(rows){
  if(!ordered.length)return '<div class="notice">Nenhum simulado com resultados nos filtros selecionados.</div>';
  const cols=ordered.map(x=>{
   const tri=Number(x.triGeneral),hasTri=Number.isFinite(tri),height=hasTri?Math.max(0,Math.min(100,tri/10)):0;
-  return '<div class="management-score-col"><div class="management-score-plot"><span class="management-score-value">'+(hasTri?managementFmt(tri,1):'—')+'</span><div class="management-score-track"><span class="management-score-fill" style="height:'+height+'%"></span></div></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(x.date||'')+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
+  return '<div class="management-score-col"><div class="management-score-plot"><span class="management-score-value">'+(hasTri?managementFmt(tri,1):'—')+'</span><div class="management-score-track"><span class="management-score-fill" style="height:'+height+'%"></span></div></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(ssDate(x.date))+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
  }).join('');
  return '<div class="management-score-chart"><div class="management-scale"><span>1000</span><span>750</span><span>500</span><span>250</span><span>0</span></div><div class="management-score-columns">'+cols+'</div></div><p class="micro">A altura da coluna corresponde exatamente à nota TRI geral média na escala de 0 a 1000.</p>';
 };
@@ -693,7 +695,7 @@ function reportsView(){
  if(d.error)return head('Meus relatórios','Relatórios individuais disponibilizados pela coordenação.')+'<section class="card"><div class="notice warning">'+esc(d.error)+'</div></section>';
  if(!d.student&&['master','coordenador'].includes(ME.role))return head('Meus relatórios','Selecione um aluno no campo de pesquisa para visualizar os relatórios dele.')+'<section class="card"><div class="notice">Nenhum aluno selecionado.</div></section>';
  const groups=d.groups||[];
- const body=groups.length?groups.map(group=>'<section class="card student-report-group"><div class="student-report-group-head"><h2>'+esc(group.name)+'</h2><span>'+group.reports.length+' relatório(s)</span></div><div class="student-report-row">'+group.reports.map(report=>'<article class="student-report-card">'+reportCoverHtml(report)+'<div class="student-report-content"><p class="eyebrow">'+esc(group.name)+'</p><h3>'+esc(report.name||report.title||'Relatório')+'</h3><p><strong>'+esc(report.activity||'')+'</strong>'+(report.date?' · '+esc(report.date):'')+'</p>'+(report.description?'<p>'+esc(report.description)+'</p>':'')+'<a class="primary report-open-link" href="'+esc(report.url)+'" target="_blank" rel="noopener noreferrer">Abrir relatório</a></div></article>').join('')+'</div></section>').join(''):'<section class="card"><div class="notice">Ainda não há relatórios publicados para este aluno.</div></section>';
+ const body=groups.length?groups.map(group=>'<section class="card student-report-group"><div class="student-report-group-head"><h2>'+esc(group.name)+'</h2><span>'+group.reports.length+' relatório(s)</span></div><div class="student-report-row">'+group.reports.map(report=>'<article class="student-report-card">'+reportCoverHtml(report)+'<div class="student-report-content"><p class="eyebrow">'+esc(group.name)+'</p><h3>'+esc(report.name||report.title||'Relatório')+'</h3><p><strong>'+esc(report.activity||'')+'</strong>'+(report.date?' · '+esc(ssDate(report.date)):'')+'</p>'+(report.description?'<p>'+esc(report.description)+'</p>':'')+'<a class="primary report-open-link" href="'+esc(report.url)+'" target="_blank" rel="noopener noreferrer">Abrir relatório</a></div></article>').join('')+'</div></section>').join(''):'<section class="card"><div class="notice">Ainda não há relatórios publicados para este aluno.</div></section>';
  return head('Meus relatórios',d.student?'Relatórios disponíveis para '+esc(d.student.name)+'.':'Relatórios individuais disponibilizados pela coordenação.')+body;
 }
 
@@ -726,7 +728,7 @@ function reportBatchHtml(){
   if((p.unmatched||[]).length)issues.push('Alunos não encontrados: '+p.unmatched.join(', '));
   if((p.ambiguous||[]).length)issues.push('Nomes duplicados: '+p.ambiguous.join(', '));
   if((p.unknownTypes||[]).length)issues.push('Tipos não cadastrados: '+p.unknownTypes.join(', '));
-  preview='<div class="'+(issues.length?'notice warning':'notice success')+'"><strong>'+Number(p.matched||0)+' de '+Number(p.rows||0)+' linha(s) prontas.</strong>'+(issues.length?'<ul>'+issues.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>Todos os alunos e tipos foram reconhecidos.</p>')+'</div><div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Atividade</th><th>Tipo</th><th>Data</th><th>Relatório</th></tr></thead><tbody>'+(p.sample||[]).map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.activity)+'</td><td>'+esc(x.type)+'</td><td>'+esc(x.date||'')+'</td><td>'+esc(x.reportName||'')+'</td></tr>').join('')+'</tbody></table></div><div class="actions"><button type="button" class="primary" data-act="report-batch-confirm"'+(issues.length?' disabled':'')+'>Confirmar cadastro em lote</button></div>';
+  preview='<div class="'+(issues.length?'notice warning':'notice success')+'"><strong>'+Number(p.matched||0)+' de '+Number(p.rows||0)+' linha(s) prontas.</strong>'+(issues.length?'<ul>'+issues.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>Todos os alunos e tipos foram reconhecidos.</p>')+'</div><div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Atividade</th><th>Tipo</th><th>Data</th><th>Relatório</th></tr></thead><tbody>'+(p.sample||[]).map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.activity)+'</td><td>'+esc(x.type)+'</td><td>'+esc(ssDate(x.date))+'</td><td>'+esc(x.reportName||'')+'</td></tr>').join('')+'</tbody></table></div><div class="actions"><button type="button" class="primary" data-act="report-batch-confirm"'+(issues.length?' disabled':'')+'>Confirmar cadastro em lote</button></div>';
  }
  return '<section class="card"><h2>Cadastro em lote</h2><p>Envie um XLSX com aluno, atividade/simulado, tipo de relatório e link individual.</p><div class="actions"><button type="button" class="secondary" data-act="report-batch-template">Baixar modelo XLSX</button></div><label>Arquivo preenchido<input id="report-batch-file" type="file" accept=".xlsx"></label><p class="micro">'+esc(reportBatchDraft?.filename||'Nenhum arquivo selecionado.')+'</p><div class="actions"><button type="button" class="primary" data-act="report-batch-preview"'+(reportBatchDraft?.file?'':' disabled')+'>Ler e conferir</button></div>'+preview+'</section>';
 }
@@ -787,7 +789,7 @@ managementSimulationChart=function(rows){
  if(!ordered.length)return '<div class="notice">Nenhum simulado com resultados nos filtros selecionados.</div>';
  const cols=ordered.map(x=>{
   const tri=Number(x.triGeneral),hasTri=Number.isFinite(tri),height=hasTri?Math.max(0,Math.min(100,tri/10)):0;
-  return '<div class="management-score-col"><div class="management-score-plot"><div class="management-score-track"><span class="management-score-fill" style="height:'+height+'%"></span><span class="management-score-marker" style="bottom:'+height+'%">'+(hasTri?managementFmt(tri,1):'—')+'</span></div></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(x.date||'')+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
+  return '<div class="management-score-col"><div class="management-score-plot"><div class="management-score-track"><span class="management-score-fill" style="height:'+height+'%"></span><span class="management-score-marker" style="bottom:'+height+'%">'+(hasTri?managementFmt(tri,1):'—')+'</span></div></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(ssDate(x.date))+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
  }).join('');
  return '<div class="management-score-chart"><div class="management-scale"><span>1000</span><span>750</span><span>500</span><span>250</span><span>0</span></div><div class="management-score-columns">'+cols+'</div></div><p class="micro">A área pintada corresponde exatamente à nota TRI geral média na escala de 0 a 1000.</p>';
 };
@@ -855,7 +857,7 @@ managementSimulationChart=function(rows){
  if(!ordered.length)return '<div class="notice">Nenhum simulado com resultados nos filtros selecionados.</div>';
  const cols=ordered.map(x=>{
   const tri=Number(x.triGeneral),hasTri=Number.isFinite(tri),height=hasTri?Math.max(0,Math.min(100,tri/10)):0;
-  return '<div class="management-score-col"><div class="management-score-plot"><div class="management-score-track"><span class="management-score-fill" style="height:'+height+'%"></span><span class="management-score-marker" style="bottom:'+height+'%">'+(hasTri?managementFmt(tri,1):'—')+'</span></div></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(x.date||'')+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
+  return '<div class="management-score-col"><div class="management-score-plot"><div class="management-score-track"><span class="management-score-fill" style="height:'+height+'%"></span><span class="management-score-marker" style="bottom:'+height+'%">'+(hasTri?managementFmt(tri,1):'—')+'</span></div></div><strong>'+esc(x.activity||'Simulado')+'</strong><small>'+esc(ssDate(x.date))+'</small><em>'+managementInt(x.participants)+' participantes · % acertos '+managementFmt(x.accuracy,1,'%')+'</em></div>';
  }).join('');
  return '<div class="management-score-axis"><div class="management-scale"><span>1000</span><span>750</span><span>500</span><span>250</span><span>0</span></div><div class="management-score-columns">'+cols+'</div></div><p class="micro">A base das colunas coincide com o zero da escala. A área pintada corresponde à nota TRI média em 0–1000.</p>';
 };
@@ -914,7 +916,7 @@ function reportPaperCardHtml(group,report){
    '<span class="report-paper-type">'+esc(group?.name||'Relatório')+'</span>'+
    '<h3 class="report-paper-title">'+esc(name)+'</h3>'+
    (showActivity?'<p class="report-paper-activity">'+esc(activity)+'</p>':'')+
-   (report?.date?'<time class="report-paper-date">'+esc(report.date)+'</time>':'')+
+   (report?.date?'<time class="report-paper-date">'+esc(ssDate(report.date))+'</time>':'')+
    (report?.description?'<p class="report-paper-description">'+esc(report.description)+'</p>':'')+
    '<a class="primary report-open-link report-paper-open" href="'+esc(report.url)+'" target="_blank" rel="noopener noreferrer">Abrir relatório</a>'+
   '</div>'+
