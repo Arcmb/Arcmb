@@ -364,3 +364,8 @@ html,body{background:#fff!important}
 
 /* v3.20.2: seletor de ano da lista de mapas */
 .exam-list-year{display:block;max-width:260px;margin-bottom:12px}
+
+/* v3.22.0: alunos sem turma */
+.missing-classes-all{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:8px 0 12px}
+.missing-classes-all label{min-width:240px}
+.missing-classes-panel select{min-width:200px}

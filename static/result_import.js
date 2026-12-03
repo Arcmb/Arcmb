@@ -143,6 +143,11 @@ async function resultImportAutoRegister(){
  return aggregate;
 }
 
+// v3.22.0: aluno novo sem turma no arquivo é matriculado assim mesmo; a turma é indicada depois.
+function resultImportNoClassHtml(created){
+ const without=(created||[]).filter(x=>!x.turma).length;
+ return without?`<div class="notice warning"><strong>${without} aluno(s) novo(s) sem turma.</strong> Eles já estão matriculados. Indique a turma em <strong>Alunos sem turma</strong>.<div class="actions">${button('Indicar turmas agora','missing-classes-open','secondary')}</div></div>`:'';
+}
 function resultImportReportHtml(){
  const r=resultImportReport;
  if(!r)return '';
@@ -150,7 +155,7 @@ function resultImportReportHtml(){
  const registered=Number(s.new||0)+Number(s.updated||0);
  const rows=created.map(x=>`<tr><td>${esc(x.name)}</td><td><strong>${esc(x.username)}</strong></td><td>${esc(x.turma||x.groupInFile||'—')}</td><td>${esc(resultImportUntilLabel(x))}</td></tr>`).join('');
  const review=(r.conflicts||[]).map(x=>`<li><strong>${esc(x.name)}</strong>: ${esc(x.reason)}</li>`).join('');
- return `<section class="card result-import-report"><p class="eyebrow">RELATÓRIO DA IMPORTAÇÃO</p><h2>Importação concluída</h2><div class="stats"><div class="stat"><strong>${registered}</strong><span>resultado(s) cadastrado(s)</span></div><div class="stat"><strong>${created.length}</strong><span>aluno(s) novo(s) matriculado(s)${r.academicYear?' em '+esc(r.academicYear):''}</span></div></div>${created.length?`<p class="micro">Senha provisória dos alunos novos: <strong>${esc(r.password||'')}</strong>. Troca obrigatória no primeiro acesso.</p><div class="table-wrap"><table><thead><tr><th>Nome completo</th><th>Login gerado</th><th>Turma</th><th>Senha válida até</th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions">${button('Baixar lista de acessos','result-import-bulk-download','secondary')}</div>`:'<p>Nenhum aluno novo foi cadastrado nesta importação.</p>'}${review?`<div class="notice warning"><strong>Para revisão:</strong><ul>${review}</ul></div>`:''}</section>`;
+ return `<section class="card result-import-report"><p class="eyebrow">RELATÓRIO DA IMPORTAÇÃO</p><h2>Importação concluída</h2><div class="stats"><div class="stat"><strong>${registered}</strong><span>resultado(s) cadastrado(s)</span></div><div class="stat"><strong>${created.length}</strong><span>aluno(s) novo(s) matriculado(s)${r.academicYear?' em '+esc(r.academicYear):''}</span></div></div>${created.length?`<p class="micro">Senha provisória dos alunos novos: <strong>${esc(r.password||'')}</strong>. Troca obrigatória no primeiro acesso.</p><div class="table-wrap"><table><thead><tr><th>Nome completo</th><th>Login gerado</th><th>Turma</th><th>Senha válida até</th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions">${button('Baixar lista de acessos','result-import-bulk-download','secondary')}</div>`:'<p>Nenhum aluno novo foi cadastrado nesta importação.</p>'}${review?`<div class="notice warning"><strong>Para revisão:</strong><ul>${review}</ul></div>`:''}${resultImportNoClassHtml(created)}</section>`;
 }
 
 acts['result-import-bulk-create']=async()=>{

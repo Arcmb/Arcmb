@@ -3228,14 +3228,11 @@ def _v317_class_issues(app,c,parsed):
     for student in parsed.get('students',[]):
         raw=F.text(student.get('group'),160)
         if not raw:
-            if col is not None:
-                issues.append(_IF.issue(STUDENTS_SHEET,student['line'],col,label,'',
-                                        f'DADOS DOS ALUNOS · linha {student["line"]}: informe a turma do aluno {student["name"]}.',names))
+            # v3.22.0: sem turma (ou sem a coluna TURMA) o aluno é importado/matriculado assim mesmo;
+            # a turma é indicada depois em "Alunos sem turma".
             continue
         if F.norm(raw) not in lookup:
             unknown.setdefault(F.norm(raw),[raw,0])[1]+=1
-    if col is None and parsed.get('students'):
-        issues=[_IF.general('DADOS DOS ALUNOS não tem a coluna TURMA. Inclua a coluna no arquivo e envie de novo.')]
     for raw,count in sorted(unknown.values(),key=lambda x:F.norm(x[0])):
         issues.append(_IF.issue(STUDENTS_SHEET,None,col,label,raw,
                                 f'Turma "{raw}" não está cadastrada ({count} aluno(s)). Escolha a turma cadastrada correspondente '
