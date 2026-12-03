@@ -79,10 +79,13 @@ def main():
 
             second = bulk_create_student_accounts(app, c, owner, students)
             require(second['summary']['created'] == 0 and second['summary']['existing'] == 3, 'Reimporting the same names must not create duplicates.')
+            # v3.21.0: a data pode ser de outro ano; o aluno novo é matriculado no ano vigente.
+            other_date = bulk_create_student_accounts(app, c, owner, [{'name': 'Outra Pessoa', 'login': '', 'date': '2026-05-01'}])
+            require(other_date['summary']['created'] == 1 and other_date['academicYear'] == 2027, 'A 2026 date registers in the current year.')
             try:
-                bulk_create_student_accounts(app, c, owner, [{'name': 'Outra Pessoa', 'login': '', 'date': '2026-05-01'}])
+                bulk_create_student_accounts(app, c, owner, [{'name': 'Mais Uma Pessoa', 'login': '', 'date': '2026-05-01'}], None, 2026)
             except ValueError as exc:
-                require('2027' in str(exc), 'Results from another year are refused with the current year in the message.')
+                require('2027' in str(exc), 'Linking to another school year is refused with the current year in the message.')
             else:
                 raise AssertionError('Automatic registration must be limited to the current academic year.')
             try:

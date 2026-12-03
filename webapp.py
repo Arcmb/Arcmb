@@ -147,7 +147,7 @@ def _bulk_unique_login(base, used_logins):
     return candidate
 
 
-def bulk_create_student_accounts(app, c, user, students, provisional_password=None):
+def bulk_create_student_accounts(app, c, user, students, provisional_password=None, school_year=None):
     """Cadastra os alunos da importação de resultados que ainda não estão no ano vigente (v3.20.0).
 
     Cada aluno novo recebe o login primeironome.ultimonomeN (N = número sequencial do aluno),
@@ -164,11 +164,12 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
     academic_year_schema(app, c)
     student_classes_schema(app, c)
     year = SCHOOL_YEAR.current_year(app, c)
-    for student in students:
-        date = str(student.get('date') or '')
-        if len(date) >= 4 and date[:4].isdigit() and int(date[:4]) != year:
-            raise ValueError(f'O cadastro automático vale só para resultados do ano letivo vigente ({year}). '
-                             f'Este arquivo tem resultados de {date[:4]}.')
+    # v3.21.0: a data de aplicação pode ser de outro ano; o que vale é o ano letivo escolhido
+    # na importação. Alunos novos só podem ser matriculados no ano vigente.
+    chosen = SCHOOL_YEAR.import_year(app, c, school_year)
+    if chosen != year:
+        raise ValueError(f'O cadastro automático matricula alunos só no ano letivo vigente ({year}). '
+                         f'Estes resultados foram vinculados a {chosen}: cadastre os alunos antes ou escolha {year}.')
     password = SCHOOL_YEAR.default_password(app, c)
     password_digest = password_hash(password)
     by_year = SCHOOL_YEAR.enrolled_years(app, c)
@@ -881,7 +882,7 @@ def academic_year_comparison(app,c,user,target_id,HTTPError):
     previous_sims,_linked=AY_MODEL.previous_year_simulations(app,c,user,target,previous)
     buckets={previous:{'year':previous,'simulations':0,'correct':0,'marked':0,'valid':0,'areas':{}},active:{'year':active,'simulations':0,'correct':0,'marked':0,'valid':0,'areas':{}}}
     for sim in list(previous_sims)+list(current_sims):
-        try:year=int(str(sim.get('date',''))[:4])
+        try:year=int(sim.get('schoolYear') or str(sim.get('date',''))[:4])  # v3.21.0: ano letivo do simulado
         except (TypeError,ValueError):continue
         if year not in buckets:continue
         b=buckets[year];b['simulations']+=1;b['correct']+=int(sim.get('correct') or 0);b['marked']+=int(sim.get('marked') or 0);b['valid']+=int(sim.get('valid') or 0)
@@ -1234,7 +1235,7 @@ class App:
                 selected_students = all_students[offset:offset + limit]
                 try:
                     result = bulk_create_student_accounts(
-                        self, c, user, selected_students, data.get('password')
+                        self, c, user, selected_students, data.get('password'), data.get('schoolYear')
                     )
                 except PermissionError as exc:
                     raise HTTPError(403, str(exc))

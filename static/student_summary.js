@@ -218,7 +218,7 @@ studentHomeDashboard=function(){
 // v3.20.2: a lista mostra um ano por vez (padrão: ano letivo atual).
 let examListYear='';
 let examListCurrentYear='';
-function examListYearOf(exam){return String(exam?.applied_on||'').slice(0,4);}
+function examListYearOf(exam){return String(exam?.schoolYear||String(exam?.applied_on||'').slice(0,4));}
 function examListYears(){const years=new Set((examCatalogue||[]).map(examListYearOf).filter(y=>/^\d{4}$/.test(y)));if(examListCurrentYear)years.add(examListCurrentYear);return [...years].sort().reverse();}
 async function loadExamMapList(seq){
  try{

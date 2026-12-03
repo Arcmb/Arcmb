@@ -73,8 +73,11 @@ def catalogue(app, c, user):
         ) p ON p.exam_id=e.id
         ORDER BY e.applied_on DESC, e.title, e.color
     """).fetchall()
+    import school_year as SY
+    years = SY.simulation_years(app, c)  # v3.21.0: ano letivo de cada mapa
     return [dict(id=row['id'], title=row['title'], date=row['applied_on'],
                  applied_on=row['applied_on'], color=row['color'], area=row['area'],
+                 schoolYear=SY.year_of(years, F.norm(row['title']), row['applied_on']),
                  version=row['version'], linkedResults=row['results'],
                  canEdit=can_edit(user)) for row in rows]
 
@@ -100,7 +103,14 @@ def _update_results(app, c, exam, title, date, color, stamp):
         args.append(color)
     args.append(exam['id'])
     link = exam_link(app, 'metadata')
-    return app.db.execute(c, f"UPDATE hmay_performance SET {', '.join(assignments)} WHERE {link}=?", tuple(args)).rowcount
+    changed = app.db.execute(c, f"UPDATE hmay_performance SET {', '.join(assignments)} WHERE {link}=?", tuple(args)).rowcount
+    # v3.21.0: o ano letivo vinculado ao simulado acompanha a troca de nome ou data.
+    import school_year as SY
+    years = SY.simulation_years(app, c)
+    old_year = years.get((F.norm(exam['title']), exam['applied_on']))
+    if old_year and (key, date) not in years:
+        SY.set_simulation_year(app, c, key, date, old_year)
+    return changed
 
 
 def update(app, c, user, data, HTTPError, date_only=False):

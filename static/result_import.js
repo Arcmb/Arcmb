@@ -22,20 +22,33 @@ function resultImportView(){
  `<details class="card"><summary>Outros formatos antigos</summary><p>Arquivos antigos com colunas personalizadas continuam disponíveis na página Desempenho. O arquivo atual de duas abas não deve ser enviado pelo mapeamento manual.</p></details>`;
 }
 
+// v3.21.0: o resultado conta para o ano letivo escolhido aqui, mesmo com data de outro ano.
+function resultImportYearField(d){
+ const years=(d.schoolYears||[]).map(String),current=String(d.currentYear||'');
+ if(!years.length)return '';
+ const value=String(resultImportDraft?.schoolYear||current||years[0]);
+ return select('Ano letivo destes resultados','result-import-school-year',value,years.map(y=>[y,y+(y===current?' (ano letivo atual)':'')]));
+}
+function resultImportYearHint(d){
+ const current=String(d.currentYear||''),dateYear=String(resultImportDraft?.date||d.date||'').slice(0,4);
+ return current&&dateYear&&dateYear!==current?`<p class="micro">A data de aplicação é de ${esc(dateYear)}. Os resultados contam para o ano letivo escolhido acima, não para o ano da data.</p>`:'<p class="micro">Os resultados contam para o ano letivo escolhido, mesmo quando a data de aplicação é de outro ano.</p>';
+}
 function resultImportInspection(d){
  const warnings=(d.warnings||[]).map(x=>'<li>'+esc(x)+'</li>').join('');
- return `<hr><h3>Arquivo reconhecido</h3><p><strong>${d.rows}</strong> participantes · <strong>${d.mapRows}</strong> linhas no mapa · questões ${String(d.firstQuestion).padStart(2,'0')}–${String(d.lastQuestion).padStart(2,'0')}.</p><p><strong>Simulado:</strong> ${esc(d.title)} · <strong>Cores:</strong> ${(d.colors||[]).map(esc).join(', ')}</p><div class="form-grid">${input('Data de aplicação','result-import-date',resultImportDraft?.date||d.date||'','date','required')}${check('Substituir respostas/resultados existentes','result-import-replace',!!resultImportDraft?.replace)}${check('Substituir classificações existentes do mapa','result-import-replace-map',!!resultImportDraft?.replaceMap)}</div>${warnings?'<div class="notice warning"><strong>Conferências necessárias:</strong><ul>'+warnings+'</ul></div>':''}<p class="micro">O sistema recalcula acertos e percentuais pelas respostas e pelo gabarito. A coluna % ACERTOS da planilha, quando existir, é apenas informativa.</p>${resultImportBulkAccountsPanel()}${button('Vincular alunos e gerar prévia','result-import-preview','primary')}`;
+ return `<hr><h3>Arquivo reconhecido</h3><p><strong>${d.rows}</strong> participantes · <strong>${d.mapRows}</strong> linhas no mapa · questões ${String(d.firstQuestion).padStart(2,'0')}–${String(d.lastQuestion).padStart(2,'0')}.</p><p><strong>Simulado:</strong> ${esc(d.title)} · <strong>Cores:</strong> ${(d.colors||[]).map(esc).join(', ')}</p><div class="form-grid">${resultImportYearField(d)}${input('Data de aplicação','result-import-date',resultImportDraft?.date||d.date||'','date','required')}${check('Substituir respostas/resultados existentes','result-import-replace',!!resultImportDraft?.replace)}${check('Substituir classificações existentes do mapa','result-import-replace-map',!!resultImportDraft?.replaceMap)}</div>${resultImportYearHint(d)}${warnings?'<div class="notice warning"><strong>Conferências necessárias:</strong><ul>'+warnings+'</ul></div>':''}<p class="micro">O sistema recalcula acertos e percentuais pelas respostas e pelo gabarito. A coluna % ACERTOS da planilha, quando existir, é apenas informativa.</p>${resultImportBulkAccountsPanel()}${button('Vincular alunos e gerar prévia','result-import-preview','primary')}`;
 }
 
 function resultImportPayload(){
  if(!resultImportDraft?.file)throw new Error('Selecione o Excel preenchido.');
+ const schoolYear=document.querySelector('[name=result-import-school-year]')?.value||resultImportDraft.schoolYear||'';
+ if(schoolYear)resultImportDraft.schoolYear=schoolYear;
  const bindings=Object.fromEntries($$('[data-result-import-student]').map(e=>[e.dataset.resultImportStudent,e.value]));
- return {file:resultImportDraft.file,filename:resultImportDraft.filename,date:document.querySelector('[name=result-import-date]')?.value||resultImportDraft.date||'',replace:document.querySelector('[name=result-import-replace]')?.checked??resultImportDraft.replace??false,replaceMap:document.querySelector('[name=result-import-replace-map]')?.checked??resultImportDraft.replaceMap??false,mapping:Object.keys(bindings).length?bindings:resultImportDraft.mapping||{}};
+ return {schoolYear,file:resultImportDraft.file,filename:resultImportDraft.filename,date:document.querySelector('[name=result-import-date]')?.value||resultImportDraft.date||'',replace:document.querySelector('[name=result-import-replace]')?.checked??resultImportDraft.replace??false,replaceMap:document.querySelector('[name=result-import-replace-map]')?.checked??resultImportDraft.replaceMap??false,mapping:Object.keys(bindings).length?bindings:resultImportDraft.mapping||{}};
 }
 
 function resultImportPreview(d){
  const s=d.summary,warnings=(s.warnings||[]).map(x=>'<li>'+esc(x)+'</li>').join('');
- return `<hr><h3>Conferência antes de salvar</h3><p><strong>${esc(s.title)}</strong> · ${br(s.date)} · cores: ${(s.colors||[]).map(esc).join(', ')}</p><p>${s.linked} alunos vinculados; ${s.new} resultados novos; ${s.updated} atualizados; ${s.unchanged} sem mudança; ${s.conflicts} divergências preservadas, salvo substituição marcada.</p><p>Mapas: ${s.map.total} questões/versões · ${s.map.new} novas · ${s.map.updated} atualizadas · ${s.map.conflicts} divergências.</p>${warnings?'<div class="notice warning"><ul>'+warnings+'</ul></div>':''}<div class="table-wrap"><table><thead><tr><th>Aluno do arquivo</th><th>Turma</th><th>Cor</th><th>Conta no site</th></tr></thead><tbody>${d.students.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.group)}</td><td>${esc(x.color)}</td><td><select data-result-import-student="${esc(x.key)}"><option value="">Não importar este aluno</option>${d.accounts.map(a=>`<option value="${esc(a.id)}" ${d.mapping[x.key]===a.id?'selected':''}>${esc(a.name)} (${esc(a.username)})</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>${s.unresolved?check('Ignorar alunos sem vínculo e importar somente os vinculados','result-import-skip',false):''}${(d.sample||[]).map(x=>'<details><summary>Prévia detalhada de '+esc(x.name)+'</summary>'+workbookAnalysis(x.analysis)+'</details>').join('')}<div class="actions">${button('Atualizar prévia','result-import-preview')}${button('Confirmar importação','result-import-confirm','primary')}</div><p id="result-import-token-state" role="status">Nenhum dado foi gravado até a confirmação.</p>`;
+ return `<hr><h3>Conferência antes de salvar</h3><p><strong>${esc(s.title)}</strong> · ${br(s.date)}${s.schoolYear?' · <strong>ano letivo '+esc(String(s.schoolYear))+'</strong>':''} · cores: ${(s.colors||[]).map(esc).join(', ')}</p><p>${s.linked} alunos vinculados; ${s.new} resultados novos; ${s.updated} atualizados; ${s.unchanged} sem mudança; ${s.conflicts} divergências preservadas, salvo substituição marcada.</p><p>Mapas: ${s.map.total} questões/versões · ${s.map.new} novas · ${s.map.updated} atualizadas · ${s.map.conflicts} divergências.</p>${warnings?'<div class="notice warning"><ul>'+warnings+'</ul></div>':''}<div class="table-wrap"><table><thead><tr><th>Aluno do arquivo</th><th>Turma</th><th>Cor</th><th>Conta no site</th></tr></thead><tbody>${d.students.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.group)}</td><td>${esc(x.color)}</td><td><select data-result-import-student="${esc(x.key)}"><option value="">Não importar este aluno</option>${d.accounts.map(a=>`<option value="${esc(a.id)}" ${d.mapping[x.key]===a.id?'selected':''}>${esc(a.name)} (${esc(a.username)})</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>${s.unresolved?check('Ignorar alunos sem vínculo e importar somente os vinculados','result-import-skip',false):''}${(d.sample||[]).map(x=>'<details><summary>Prévia detalhada de '+esc(x.name)+'</summary>'+workbookAnalysis(x.analysis)+'</details>').join('')}<div class="actions">${button('Atualizar prévia','result-import-preview')}${button('Confirmar importação','result-import-confirm','primary')}</div><p id="result-import-token-state" role="status">Nenhum dado foi gravado até a confirmação.</p>`;
 }
 
 acts['result-import-model']=()=>{view='result-model';render();window.scrollTo(0,0);};
@@ -113,7 +126,7 @@ async function resultImportAutoRegister(){
  const rows=Number(resultImportDraft.inspection?.rows||0)||1;
  let offset=0,aggregate=null;
  while(offset<rows){
-  const part=await api('/api/accounts/bulk-from-results',{file:base.file,filename:base.filename,date:base.date,offset,limit:25});
+  const part=await api('/api/accounts/bulk-from-results',{file:base.file,filename:base.filename,date:base.date,schoolYear:base.schoolYear,offset,limit:25});
   aggregate=resultImportMergeCreated(aggregate,part);
   const next=Number(part.batch?.nextOffset);offset=Number.isFinite(next)&&next>offset?next:rows;
   if(part.batch?.done)break;

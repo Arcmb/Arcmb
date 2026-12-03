@@ -67,8 +67,12 @@ class Data:
         # Os resultados vêm da cópia compacta compartilhada (results_store): nada de reler o
         # banco inteiro a cada relatório. "md" e "metrics" são compartilhados: não altere.
         self.rows = []
+        # v3.21.0: com ano escolhido, vale o ano letivo do simulado (pode diferir do ano da data).
+        import school_year as SY
+        sim_years = SY.simulation_years(app, c) if self.year else {}
         for rec in RS.STORE.records(app, c):
-            if self.cutoff <= rec.date <= until and rec.user in self.users:
+            in_scope = (SY.year_of(sim_years, rec.key, rec.date) == self.year) if self.year else (self.cutoff <= rec.date <= until)
+            if in_scope and rec.user in self.users:
                 self.rows.append({'user': rec.user, 'key': rec.key, 'activity': rec.activity,
                                   'date': rec.date, 'md': rec.md, 'metrics': rec})
         try:
@@ -481,7 +485,8 @@ def most_missed(d, tokens=None, area='', limit=60):
 # ---------------------------------------------------------------- anos letivos
 
 def years(app, c):
-    out = set()
+    import school_year as SY
+    out = set(SY.simulation_years(app, c).values())  # v3.21.0
     for r in app.db.execute(c, 'SELECT DISTINCT applied_on FROM hmay_performance').fetchall():
         v = str(_r(r, 'applied_on') or '')[:4]
         if v.isdigit():

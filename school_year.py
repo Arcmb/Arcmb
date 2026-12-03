@@ -50,6 +50,10 @@ def schema(app, c):
     app.db.execute(c, 'CREATE TABLE IF NOT EXISTS hmay_academic_cycles (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES hmay_users(id), '
                       'academic_year INTEGER NOT NULL, profile TEXT NOT NULL, opened_at TEXT NOT NULL, closed_at TEXT NOT NULL, '
                       'UNIQUE(user_id,academic_year))')
+    # v3.21.0: ano letivo de cada simulado (nome normalizado + data). Sem linha aqui vale o ano da data.
+    app.db.execute(c, 'CREATE TABLE IF NOT EXISTS hmay_simulation_years (activity_key TEXT NOT NULL, applied_on TEXT NOT NULL, '
+                      'school_year INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL, '
+                      'PRIMARY KEY(activity_key,applied_on))')
     _ready.add(key)
 
 
@@ -140,6 +144,72 @@ def students_in_year(app, c, year):
     return {row['id']: (row['name'], row['username']) for row in rows if year in by_year.get(row['id'], ())}
 
 
+# --- Ano letivo dos resultados (v3.21.0) ---
+# Um simulado aplicado em 2026 pode contar para o ano letivo de 2027: vale o ano em que ele foi
+# vinculado na importação, não o ano da data de aplicação.
+def year_key_sql(alias='p'):
+    """Expressão SQL 'AAAA-' com o ano letivo da linha de hmay_performance `alias`.
+
+    Compatível com os filtros antigos `applied_on LIKE 'AAAA-%'` e `LIKE 'AAAA%'`: basta trocar
+    a coluna pela expressão. Chame schema() antes de usar.
+    """
+    return ("(COALESCE((SELECT CAST(sy.school_year AS TEXT) FROM hmay_simulation_years sy "
+            f"WHERE sy.activity_key={alias}.activity_key AND sy.applied_on={alias}.applied_on), "
+            f"SUBSTR({alias}.applied_on,1,4)) || '-')")
+
+
+def simulation_years(app, c):
+    """(activity_key, applied_on) -> ano letivo, só dos simulados vinculados a um ano diferente da data."""
+    schema(app, c)
+    return {(_row(r, 'activity_key'), _row(r, 'applied_on')): int(_row(r, 'school_year'))
+            for r in app.db.execute(c, 'SELECT activity_key,applied_on,school_year FROM hmay_simulation_years').fetchall()}
+
+
+def date_year(applied_on):
+    text = str(applied_on or '')[:4]
+    return int(text) if len(text) == 4 and text.isdigit() else None
+
+
+def year_of(years_map, activity_key, applied_on):
+    """Ano letivo do simulado: o vinculado na importação ou, sem vínculo, o ano da data."""
+    year = (years_map or {}).get((activity_key, str(applied_on or '')))
+    return int(year) if year else date_year(applied_on)
+
+
+def selectable_result_years(app, c):
+    """Anos em que a importação pode vincular resultados: o vigente e os anteriores com dados."""
+    return sorted(set(years_with_data(app, c)) | {current_year(app, c)}, reverse=True)
+
+
+def import_year(app, c, value):
+    """Ano letivo escolhido na importação; vazio = ano vigente."""
+    current = current_year(app, c)
+    if value in (None, ''):
+        return current
+    try:
+        year = int(value)
+    except (TypeError, ValueError):
+        raise ValueError('Ano letivo inválido.')
+    if year > current:
+        raise ValueError(f'O ano letivo {year} ainda não foi iniciado. O ano vigente é {current}.')
+    if year < 2020:
+        raise ValueError('Ano letivo inválido.')
+    return year
+
+
+def set_simulation_year(app, c, activity_key, applied_on, year, actor_id=''):
+    """Vincula o simulado ao ano letivo. Quando o ano é o da data, apaga o vínculo (vale a data)."""
+    schema(app, c)
+    year = int(year)
+    if year == date_year(applied_on):
+        app.db.execute(c, 'DELETE FROM hmay_simulation_years WHERE activity_key=? AND applied_on=?', (activity_key, applied_on))
+        return
+    app.db.execute(c, 'INSERT INTO hmay_simulation_years(activity_key,applied_on,school_year,updated_by,updated_at) VALUES (?,?,?,?,?) '
+                      'ON CONFLICT(activity_key,applied_on) DO UPDATE SET school_year=excluded.school_year,'
+                      'updated_by=excluded.updated_by,updated_at=excluded.updated_at',
+                   (activity_key, applied_on, year, str(actor_id or ''), P.now().isoformat()))
+
+
 def years_with_data(app, c):
     """Anos que a gestão pode consultar: anos com alunos matriculados ou resultados, até o vigente."""
     current = current_year(app, c)
@@ -154,6 +224,7 @@ def years_with_data(app, c):
                 pass
     except Exception:
         pass
+    years.update(simulation_years(app, c).values())
     return sorted(y for y in years if 2020 <= y <= current)
 
 

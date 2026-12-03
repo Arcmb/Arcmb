@@ -487,8 +487,9 @@ def _resolve_student_account(accounts, student, by_year=None):
     if len(same_name) == 1:
         return _student_account_value(same_name[0], 'id')
     if len(same_name) > 1 and by_year is not None:
+        # v3.21.0: vale o ano letivo escolhido na importação; sem ele, o ano da data.
         try:
-            result_year = int(str(student.get('date') or '')[:4])
+            result_year = int(student.get('schoolYear') or str(student.get('date') or '')[:4])
         except ValueError:
             result_year = None
         if result_year:
@@ -530,10 +531,11 @@ def prepare(app, c, user, data):
     resolved = {}; unresolved = 0
     import school_year as _school_year
     by_year = _school_year.enrolled_years(app, c)
+    school_year_value = _school_year.import_year(app, c, data.get('schoolYear'))
     for student in parsed['students']:
         selected = mapping.get(student['key'])
         if selected is None:
-            selected = _resolve_student_account(accounts, student, by_year)
+            selected = _resolve_student_account(accounts, {**student, 'schoolYear': school_year_value}, by_year)
         if selected and selected not in byid:
             raise ValueError('Vínculo não autorizado ou conta desativada.')
         resolved[student['key']] = selected; student['selected'] = selected
@@ -623,13 +625,13 @@ def prepare(app, c, user, data):
                    updated=sum(x['existing'] is not None and x['changed'] for x in prepared),
                    unchanged=sum(not x['changed'] for x in prepared), conflicts=conflicts,
                    unresolved=unresolved, map=map_summary, title=parsed['title'], date=parsed['date'],
-                   colors=parsed['colors'], warnings=warnings)
-    signed = json.dumps([user['id'], parsed['hash'], resolved, bool(data.get('replace', False)),
+                   colors=parsed['colors'], warnings=warnings, schoolYear=school_year_value)
+    signed = json.dumps([user['id'], parsed['hash'], resolved, bool(data.get('replace', False)), school_year_value,
                          bool(data.get('replaceMap', False)), exam_snapshots,
                          [(x['target'], x['record']['activityKey'], x['record']['date'], x['existing']['version'] if x['existing'] else 0) for x in prepared]],
                         ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     return dict(parsed=parsed, accounts=accounts, mapping=resolved, prepared=prepared,
-                exams=exams, summary=summary, signed=signed)
+                exams=exams, summary=summary, signed=signed, schoolYear=school_year_value)
 
 
 def confirm(app, c, user, package, HTTPError):
@@ -662,6 +664,10 @@ def confirm(app, c, user, package, HTTPError):
                                  (P.uid(), item['target'], record['activityKey'], record['activity'], record['date'], encoded_metrics, encoded_metadata, 1, at))
         if cur.rowcount != 1:
             raise HTTPError(409, 'Os resultados mudaram durante a importação. Nada deste lote foi salvo; refaça a conferência.')
+    if package.get('schoolYear'):
+        import school_year as _school_year
+        for activity_key, applied_on in sorted({(x['record']['activityKey'], x['record']['date']) for x in package['prepared']}):
+            _school_year.set_simulation_year(app, c, activity_key, applied_on, package['schoolYear'], user['id'])
     for pack in package['exams'].values():
         if pack['changed']:
             app.event(c, user, user['id'], 'model_data_exam_import')
@@ -745,7 +751,9 @@ def handle(app, c, user, path, method, data, query, start, HTTPError):
         blob, mime = template(data)
         return app.reply(start, 200, blob, mime, [('Content-Disposition', 'attachment; filename="MODELO_DADOS.xlsx"')])
     if path == '/api/model-data/inspect' and method == 'POST':
-        return app.reply(start, 200, inspect(data))
+        import school_year as _school_year
+        return app.reply(start, 200, {**inspect(data), 'currentYear': _school_year.current_year(app, c),
+                                      'schoolYears': _school_year.selectable_result_years(app, c)})
     if path not in ('/api/model-data/preview', '/api/model-data/confirm') or method != 'POST':
         raise HTTPError(404, 'Página não encontrada.')
     package = prepare(app, c, user, data)
@@ -958,6 +966,8 @@ def _rx_rows(app, c, activity_key='', applied_on=''):
 
 
 def result_export_simulations(app, c, user):
+    import school_year as _school_year
+    sim_years = _school_year.simulation_years(app, c)  # v3.21.0: ano letivo de cada simulado
     grouped = {}
     for row in _rx_rows(app, c):
         key = (row['activity_key'], row['applied_on'])
@@ -985,6 +995,7 @@ def result_export_simulations(app, c, user):
             'activityKey': group['activityKey'],
             'activity': group['activity'],
             'date': group['date'],
+            'schoolYear': _school_year.year_of(sim_years, group['activityKey'], group['date']),
             'participants': len(group['students']),
             'colors': sorted(group['colors']),
             'updatedAt': group['updatedAt'],
@@ -1307,11 +1318,15 @@ def student_summary(app, c, user, target, history_year=None, year=None):
     study = _ss_profile_summary(profile)
     condition='p.user_id=?'
     args=[target['id']]
+    import school_year as _school_year
+    _school_year.schema(app, c)
+    year_key = _school_year.year_key_sql('p')  # v3.21.0: ano letivo do simulado, não o da data
+    sim_years = _school_year.simulation_years(app, c)
     if year is not None:
-        condition='(p.user_id=? AND p.applied_on LIKE ?)'
+        condition='(p.user_id=? AND '+year_key+' LIKE ?)'
         args.append(str(int(year))+'-%')
     if history_year is not None:
-        condition+=""" OR (p.applied_on LIKE ? AND EXISTS (
+        condition+=""" OR ("""+year_key+""" LIKE ? AND EXISTS (
             SELECT 1 FROM hmay_history_links h WHERE h.target_id=? AND h.year=?
             AND h.source_id=p.user_id AND (h.result_id='' OR h.result_id=p.id)))"""
         args.extend([str(history_year)+'-%',target['id'],history_year])
@@ -1343,6 +1358,7 @@ def student_summary(app, c, user, target, history_year=None, year=None):
         simulations.append({
             'activity': row.get('activity', ''),
             'date': row.get('applied_on', ''),
+            'schoolYear': _school_year.year_of(sim_years, row.get('activity_key', ''), row.get('applied_on', '')),
             'color': F.text(metadata.get('COR DA PROVA'), 80),
             'language': F.text(metadata.get('L.E'), 40),
             'correct': overall['correct'],
@@ -4989,7 +5005,7 @@ def _v3712_student_detail(app,c,query):
     date=_v3712_query_scalar(query,'date',40)
     if not turma or not activity_key or not date:
         raise ValueError('Turma, simulado e data são obrigatórios.')
-    rows=_v3712_rows(app,c,date[:4] if len(date)>=4 else '')
+    rows=_v3712_rows(app,c,_v321_year(_v321_year_map(app,c),activity_key,date))
     area_maps=_v36_exam_area_maps(app,c)
     students=[]
     for row in rows:
@@ -5019,7 +5035,7 @@ def handle(app,c,user,path,method,data,query,start,HTTPError):
             raise HTTPError(405,'Use GET para consultar a análise de turmas.')
         year=app.overview_year(c,user)
         query={**query,'year':year}
-        if path.endswith('management-simulation-students') and not _v3712_query_scalar(query,'date',40).startswith(year+'-'):
+        if path.endswith('management-simulation-students') and _v321_year(_v321_year_map(app,c),_v3712_query_scalar(query,'activityKey',250),_v3712_query_scalar(query,'date',40))!=str(year):
             raise HTTPError(400,'Selecione um simulado do ano letivo ativo.')
         if path.endswith('management-class-analytics'):
             return app.reply(start,200,_v3712_class_analytics(app,c,query))
@@ -5058,6 +5074,16 @@ def _overview_students(app,c,year):
     import school_year as _school_year
     return _school_year.students_in_year(app,c,year)
 
+def _v321_year(ymap,activity_key,date):
+    # v3.21.0: ano letivo do simulado ('' quando a data não tem ano).
+    import school_year as _school_year
+    year=_school_year.year_of(ymap,activity_key,date)
+    return str(year) if year else ''
+
+def _v321_year_map(app,c):
+    import school_year as _school_year
+    return _school_year.simulation_years(app,c)
+
 def _dashboard_year(app,c,user,query):
     # O filtro escolhe o ano exibido sem mudar o ano de ninguém; sem escolha, vale o ano da gestão.
     import school_year as _school_year
@@ -5070,12 +5096,13 @@ def _dashboard_year(app,c,user,query):
 def _v3712_rows(app,c,year=''):
     class_lookup=_v36_class_lookup(app,c)
     students=_overview_students(app,c,year) if year else _v315_active_students(app,c)
+    ymap=_v321_year_map(app,c)
     rows=[]
     for record in _RS.STORE.records(app,c):
         names=students.get(record.user)
         if names is None:
             continue
-        if year and not record.date.startswith(year):
+        if year and _v321_year(ymap,record.key,record.date)!=str(year):
             continue
         meta=record.md
         raw_class=F.text(meta.get('TURMA'),160) or 'Sem turma'
@@ -5109,10 +5136,11 @@ def _mgmt_dashboard_data(app,c,user,query):
     maxima={'LC':None,'CH':None,'CN':None,'MT':None,'RED':None}
     simulations={};classes={};sim_options={};participations=0
 
+    ymap=_v321_year_map(app,c)
     for record in _RS.STORE.records(app,c):
         if record.user not in students:
             continue
-        if selected['year'] and not record.date.startswith(selected['year']):
+        if selected['year'] and _v321_year(ymap,record.key,record.date)!=str(selected['year']):
             continue
         class_name=F.text(record.md.get('TURMA'),160) or 'Sem turma'
         canonical=class_lookup.get(F.norm(class_name),class_name)
@@ -5193,7 +5221,8 @@ def _mgmt_dashboard_data(app,c,user,query):
         })
     area_rows.append({'key':'RED','name':'Redação','correct':0,'valid':0,'accuracy':None,'tri':_mgmt_mean(redactions),'maxTri':maxima['RED']})
 
-    exam_rows=app.db.execute(c,'SELECT title,applied_on FROM hmay_exams WHERE applied_on LIKE ? ORDER BY applied_on,title',(selected['year']+'%',)).fetchall()
+    exam_rows=[x for x in app.db.execute(c,'SELECT title,applied_on FROM hmay_exams ORDER BY applied_on,title').fetchall()
+               if _v321_year(ymap,F.norm(x['title']),F.text(x['applied_on'],40))==str(selected['year'])]
     catalog={(F.norm(x['title']),F.text(x['applied_on'],40)) for x in exam_rows}
     options=sorted(sim_options.values(),key=lambda x:(x['date'],F.norm(x['activity'])),reverse=True)
     return {

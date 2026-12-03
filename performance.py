@@ -265,7 +265,9 @@ def handle(app,c,user,path,method,data,query,start,HTTPError):
         target=query.get('user',[user['id']])[0];app.require_target(user,target,c)
         # Só o ano em exibição; anos anteriores aparecem como média no resumo do aluno.
         year=app.display_year(c,user,target) if hasattr(app,'display_year') else None
-        scope=' AND applied_on LIKE ?' if year else ''
+        # v3.21.0: ano letivo do simulado (pode diferir do ano da data de aplicação).
+        import school_year as _SY;_SY.schema(app,c)
+        scope=(' AND '+_SY.year_key_sql('hmay_performance')+' LIKE ?') if year else ''
         args=(target,str(year)+'-%') if year else (target,)
         rows=db.execute(c,'SELECT id,activity,applied_on,metrics,metadata,version,updated_at FROM hmay_performance WHERE user_id=?'+scope+' ORDER BY applied_on DESC,activity LIMIT 500',args).fetchall()
         total=db.execute(c,'SELECT COUNT(*) AS n FROM hmay_performance WHERE user_id=?'+scope,args).fetchone()['n']

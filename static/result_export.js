@@ -8,7 +8,7 @@ let resultExportStatus='';
 let resultExportStatusKind='';
 let resultExportYear='';
 let resultExportCurrentYear='';
-function resultExportYearOf(x){return String(x?.date||'').slice(0,4);}
+function resultExportYearOf(x){return String(x?.schoolYear||String(x?.date||'').slice(0,4));}
 function resultExportYears(){const years=new Set((resultExportSimulations||[]).map(resultExportYearOf).filter(y=>/^\d{4}$/.test(y)));if(resultExportCurrentYear)years.add(String(resultExportCurrentYear));return [...years].sort().reverse();}
 
 async function loadResultExportSimulations(force=false){
