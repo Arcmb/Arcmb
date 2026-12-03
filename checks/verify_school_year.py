@@ -164,7 +164,8 @@ def main():
 
     js = (ROOT / 'static' / 'school_year.js').read_text(encoding='utf-8')
     for marker in ["/api/school-year/request", "/api/school-year/confirm", "/api/school-year/provisional-days", "/api/me/login",
-                   "/api/accounts/student-update", "/api/accounts/student-password", 'data-class-pick', 'Solicitar início do ano letivo']:
+                   "/api/accounts/student-update", "/api/accounts/student-password", 'data-class-pick', 'Solicitar início do ano letivo',
+                   'addPasswordEyes', 'Mostrar senha']:
         require(marker in js, f'Missing UI marker: {marker}')
     html = (ROOT / 'static' / 'app.html').read_text(encoding='utf-8')
     require('/static/school_year.js?v=' in html, 'school_year.js must be loaded.')

@@ -61,10 +61,38 @@
   managementFiltersHtml=function(d){return base(d).replace('<select id="management-year"><option value="">Todos</option>','<select id="management-year">');};
  }
 
+ // --- Olhinho: mostrar/ocultar em todo campo de senha (v3.20.1) ---
+ const eyeOpen='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+ const eyeClosed='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+ function addPasswordEyes(root){
+  for(const field of (root||document).querySelectorAll('input[type=password]:not([data-eye])')){
+   if(field.closest('.password-wrap,.bulk-password-row'))continue; // já têm o próprio botão Mostrar
+   field.dataset.eye='1';
+   const wrap=document.createElement('span');wrap.className='password-eye';
+   field.parentNode.insertBefore(wrap,field);wrap.appendChild(field);
+   const toggle=document.createElement('button');
+   toggle.type='button';toggle.className='eye-toggle';toggle.innerHTML=eyeOpen;
+   toggle.setAttribute('aria-label','Mostrar senha');toggle.setAttribute('aria-pressed','false');toggle.title='Mostrar senha';
+   wrap.appendChild(toggle);
+  }
+ }
+ document.addEventListener('click',e=>{
+  const toggle=e.target.closest('.eye-toggle');if(!toggle)return;
+  e.preventDefault();e.stopPropagation();
+  const field=toggle.parentNode.querySelector('input');if(!field)return;
+  const show=field.type==='password';field.type=show?'text':'password';
+  toggle.innerHTML=show?eyeClosed:eyeOpen;
+  const label=show?'Ocultar senha':'Mostrar senha';
+  toggle.setAttribute('aria-label',label);toggle.title=label;toggle.setAttribute('aria-pressed',String(show));
+  field.focus();
+ },true);
+ if(typeof modal==='function'){const base=modal;modal=function(...args){const r=base(...args);addPasswordEyes(document.getElementById('dialog'));return r;};}
+
  // Aviso de consulta em todas as telas da gestão.
  const baseRender=render;
  render=function(){
   baseRender();
+  addPasswordEyes(document.getElementById('main'));
   if(!isManager())return;
   if(!schoolYear&&!schoolYearLoading){queueMicrotask(()=>loadSchoolYear());return;}
   const d=schoolYear,main=document.getElementById('main');
