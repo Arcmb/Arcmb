@@ -472,8 +472,13 @@ def _is_importable_student_account(account):
     )
 
 
-def _resolve_student_account(accounts, student):
-    """Resolve by full name; login only disambiguates exact-name homonyms."""
+def _resolve_student_account(accounts, student, by_year=None):
+    """Resolve by full name; login only disambiguates exact-name homonyms.
+
+    v3.20.0: o mesmo aluno pode ter um cadastro por ano (ex.: ana.morais em 2026 e
+    ana.morais.5032 em 2027). Com mais de um nome igual, vale o cadastro matriculado no ano
+    do resultado, quando houver só um.
+    """
     normalized_name = F.norm(student.get('name', ''))
     same_name = [
         account for account in accounts
@@ -481,6 +486,17 @@ def _resolve_student_account(accounts, student):
     ]
     if len(same_name) == 1:
         return _student_account_value(same_name[0], 'id')
+    if len(same_name) > 1 and by_year is not None:
+        try:
+            result_year = int(str(student.get('date') or '')[:4])
+        except ValueError:
+            result_year = None
+        if result_year:
+            in_year = [a for a in same_name if result_year in by_year.get(_student_account_value(a, 'id'), ())]
+            if len(in_year) == 1:
+                return _student_account_value(in_year[0], 'id')
+            if in_year:
+                same_name = in_year
     if len(same_name) > 1 and student.get('login'):
         login = F.text(student.get('login'), 100).lower()
         same_login = [
@@ -512,10 +528,12 @@ def prepare(app, c, user, data):
     if any(k not in known for k in mapping):
         raise ValueError('Há vínculos que não pertencem a este arquivo.')
     resolved = {}; unresolved = 0
+    import school_year as _school_year
+    by_year = _school_year.enrolled_years(app, c)
     for student in parsed['students']:
         selected = mapping.get(student['key'])
         if selected is None:
-            selected = _resolve_student_account(accounts, student)
+            selected = _resolve_student_account(accounts, student, by_year)
         if selected and selected not in byid:
             raise ValueError('Vínculo não autorizado ou conta desativada.')
         resolved[student['key']] = selected; student['selected'] = selected
@@ -5032,13 +5050,18 @@ def _v3712_row_accuracy(row,metadata,area_maps):
     return _RS.STORE.accuracy(record,area_maps)
 
 def _overview_students(app,c,year):
-    rows=app.db.execute(c,'''SELECT u.id,u.name,u.username FROM hmay_users u
-        LEFT JOIN hmay_academic_year y ON y.user_id=u.id
-        WHERE u.role IN ('user','aluno') AND u.active=1 AND
-        (COALESCE(y.active_year,CAST(substr(u.created_at,1,4) AS INTEGER))=?
-        OR EXISTS (SELECT 1 FROM hmay_academic_cycles cy WHERE cy.user_id=u.id AND cy.academic_year=?))''',
-        (int(year),int(year))).fetchall()
-    return {row['id']:(row['name'],row['username']) for row in rows}
+    # v3.20.0: alunos matriculados no ano (ano ativo ou ciclo arquivado de ano anterior), uma vez cada.
+    import school_year as _school_year
+    return _school_year.students_in_year(app,c,year)
+
+def _dashboard_year(app,c,user,query):
+    # O filtro escolhe o ano exibido sem mudar o ano de ninguém; sem escolha, vale o ano da gestão.
+    import school_year as _school_year
+    years=_school_year.years_with_data(app,c)
+    wanted=_v3711_query_scalar(query,'year',4)
+    if wanted.isdigit() and int(wanted) in years:
+        return wanted,years
+    return app.overview_year(c,user),years
 
 def _v3712_rows(app,c,year=''):
     class_lookup=_v36_class_lookup(app,c)
@@ -5064,8 +5087,9 @@ def _v3712_rows(app,c,year=''):
 def _mgmt_dashboard_data(app,c,user,query):
     if user.get('role') not in ('master','coordenador'):
         raise ValueError('Painel gerencial exclusivo do Master e da coordenação.')
+    dashboard_year,known_years=_dashboard_year(app,c,user,query)
     selected={
-        'year':app.overview_year(c,user),
+        'year':dashboard_year,
         'turma':_v3711_query_scalar(query,'turma',160),
         'activityKey':_v3711_query_scalar(query,'activityKey',250),
         'date':_v3711_query_scalar(query,'date',40),
@@ -5169,7 +5193,7 @@ def _mgmt_dashboard_data(app,c,user,query):
     catalog={(F.norm(x['title']),F.text(x['applied_on'],40)) for x in exam_rows}
     options=sorted(sim_options.values(),key=lambda x:(x['date'],F.norm(x['activity'])),reverse=True)
     return {
-        'filters':{'years':[selected['year']],'turmas':sorted(year_classes),'simulations':options,'selected':selected},
+        'filters':{'years':[str(y) for y in sorted(known_years,reverse=True)],'turmas':sorted(year_classes),'simulations':options,'selected':selected,'allYears':False},
         'kpis':{
             'activeStudents':len(students),'participants':len(participants),'catalogSimulations':len(catalog),'maps':len(exam_rows),
             'simulationsWithResults':len(sim_rows),'participations':participations,'correct':total_correct,'valid':total_valid,

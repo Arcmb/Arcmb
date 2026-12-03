@@ -19,7 +19,6 @@ def main():
 
     for marker in [
         'Cadastro de alunos em lote',
-        'bulk-accounts-toggle-password',
         'bulk-accounts-inspect',
         'bulk-accounts-create',
         'Selecionar arquivo',
@@ -28,14 +27,14 @@ def main():
         'Atualizar painel',
         'Concluído',
         '/api/accounts/bulk-from-results',
-        'resultImportBulkAccountsPanel=function()',
+        'nome.sobrenomeN',
     ]:
         require(marker in js, f'Missing bulk account UI marker: {marker}')
 
     require('/static/bulk_accounts_panel.js?v=' in html, 'Bulk account panel script is missing from app.html.')
     require("'bulk_accounts_panel.js':'application/javascript; charset=utf-8'" in webapp, 'Bulk account panel MIME entry is missing.')
     require('MEU CRONOGRAMA: PAINEL DE CONTAS EM LOTE' in css, 'Bulk account panel CSS was not added.')
-    print('MEUCRONOGRAMA_BULK_ACCOUNTS_PANEL_CHECK_OK: panel placement, password visibility, progress stages and result-import handoff passed.', flush=True)
+    print('MEUCRONOGRAMA_BULK_ACCOUNTS_PANEL_CHECK_OK: panel placement, standard password notice and progress stages passed.', flush=True)
 
 
 if __name__ == '__main__':

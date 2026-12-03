@@ -37,7 +37,7 @@
   const archived=(d.archived||[]).map(x=>'<span class="academic-year-pill">'+x.academic_year+' disponível</span>').join('');
   const years=[...(d.availableYears||[])].sort((a,b)=>a-b);
   const newest=years.length?Math.max(...years.map(Number)):Number(d.activeYear);
-  const options=years.map(y=>'<option value="'+y+'" '+(Number(y)===Number(d.activeYear)?'selected':'')+'>'+y+(Number(y)===Number(d.activeYear)?' — ativo':' — acessar')+'</option>').join('')+(Number(d.activeYear)===newest?'<option value="'+d.nextYear+'">'+d.nextYear+' — iniciar novo ciclo</option>':'');
+  const options=years.map(y=>'<option value="'+y+'" '+(Number(y)===Number(d.activeYear)?'selected':'')+'>'+y+(Number(y)===Number(d.activeYear)?' — ativo':' — acessar')+'</option>').join('')+(d.nextYear&&Number(d.activeYear)===newest?'<option value="'+d.nextYear+'">'+d.nextYear+' — matricular no ano vigente</option>':'');
   return '<section class="card academic-year-card"><div class="page-head"><div><p class="eyebrow">ANO LETIVO</p><h2>Ano letivo de '+esc(d.student.name)+'</h2><p>Escolha qual ciclo ficará ativo para esta conta.</p></div>'+button('Atualizar','academic-year-refresh','secondary')+'</div>'+
    '<div class="academic-year-control"><label>Ano letivo ativo<select id="academic-year-select">'+options+'</select></label>'+button('Ativar ano selecionado','academic-year-activate','primary')+'</div>'+
    '<div class="stats"><div class="stat"><strong>'+d.activeYear+'</strong><span>ano ativo agora</span></div><div class="stat"><strong>'+(d.archived||[]).length+'</strong><span>ano(s) arquivado(s)</span></div></div>'+
@@ -81,14 +81,16 @@
   statusCache.delete(contextId());comparisonCache.delete(contextId());toast('Ano '+selected+' ativado.');location.reload();
  };
 
- // --- Ano da gestão: só para mim ou para todos os alunos (aluno não ativa ano) ---
+ // --- Ano da gestão (v3.20.0): consultar um ano anterior só muda o que você vê ---
+ // O ano letivo novo é iniciado em Visão geral, com a confirmação de duas contas.
  function ownYearPanel(d){
-  const years=(d.selectableYears||[d.activeYear]).map(Number).sort((a,b)=>a-b);
-  const options=years.map(y=>'<option value="'+y+'" '+(y===Number(d.activeYear)?'selected':'')+'>'+y+(y===Number(d.activeYear)?' — ativo para você':'')+'</option>').join('');
-  return '<section class="card academic-year-card"><div class="page-head"><div><p class="eyebrow">ANO LETIVO</p><h2>Ano letivo em exibição</h2><p>Você está vendo <strong>'+esc(d.activeYear)+'</strong>. Os alunos e simulados mostrados são desse ano; o ano anterior aparece só como média.</p></div>'+button('Atualizar','academic-year-refresh','secondary')+'</div>'+
-   '<div class="academic-year-control"><label>Ano letivo<select id="academic-year-select">'+options+'</select></label>'+button('Ativar só para mim','academic-year-self','secondary')+button('Ativar para todos os alunos','academic-year-all','primary')+'</div>'+
-   '<p id="academic-year-all-status" class="micro" role="status" aria-live="polite"></p>'+
-   '<div class="notice"><strong>Como funciona:</strong><p><strong>Só para mim</strong> troca apenas o ano que você vê (por exemplo, para consultar as aplicações do ano passado). Nada muda para os alunos.</p><p><strong>Para todos os alunos</strong> ativa o ano em todas as contas de aluno ativas e na sua. Aluno que ainda está em ano anterior começa um ciclo novo; a rotina antiga fica guardada no ciclo anterior. O aluno não pode trocar o ano.</p></div></section>';
+  const current=Number(d.currentYear||d.activeYear);
+  const years=(d.selectableYears||[d.activeYear]).map(Number).sort((a,b)=>b-a);
+  const options=years.map(y=>'<option value="'+y+'" '+(y===Number(d.activeYear)?'selected':'')+'>'+y+(y===current?' — ano vigente':' — consulta')+'</option>').join('');
+  const consulting=Number(d.activeYear)!==current;
+  return '<section class="card academic-year-card"><div class="page-head"><div><p class="eyebrow">ANO LETIVO</p><h2>Ano em exibição: '+esc(d.activeYear)+'</h2><p>'+(consulting?'Você está consultando <strong>'+esc(d.activeYear)+'</strong>. Os cadastros continuam indo para o ano vigente, '+current+'.':'Ano letivo vigente da escola: <strong>'+current+'</strong>.')+'</p></div>'+button('Atualizar','academic-year-refresh','secondary')+'</div>'+
+   '<div class="academic-year-control"><label>Ano para consulta<select id="academic-year-select">'+options+'</select></label>'+button('Ver este ano','academic-year-self','primary')+'</div>'+
+   '<div class="notice"><p><strong>Consultar um ano anterior</strong> mostra os resultados e arquivos de cada aluno daquele ano. Nada muda para os alunos.</p><p>O ano letivo novo é iniciado em <strong>Visão geral</strong> a partir de 1º de novembro, com a confirmação de duas contas da gestão.</p></div></section>';
  }
  const baseYearPanel=yearPanel;
  yearPanel=function(){
@@ -105,24 +107,7 @@
   const selected=Number(document.getElementById('academic-year-select')?.value||0);
   if(!selected)throw new Error('Escolha o ano.');
   await api('/api/academic-year/self',{year:selected});
-  afterYearChange('Ano '+selected+' ativado só para você.');
- };
- acts['academic-year-all']=async el=>{
-  const selected=Number(document.getElementById('academic-year-select')?.value||0);
-  if(!selected)throw new Error('Escolha o ano.');
-  if(!confirm('Ativar '+selected+' para TODOS os alunos ativos e para você?\n\nAlunos que ainda estão em ano anterior começam um ciclo novo em '+selected+' (a rotina atual fica guardada no ciclo antigo).'))return;
-  const info=document.getElementById('academic-year-all-status');el.disabled=true;
-  let offset=0,total={opened:0,switched:0,unchanged:0,skipped:0};
-  try{
-   for(;;){
-    const part=await api('/api/academic-year/all',{year:selected,offset});
-    for(const k of Object.keys(total))total[k]+=part[k]||0;
-    offset=part.nextOffset;
-    if(info)info.textContent='Ativando… '+offset+'/'+part.total+' aluno(s).';
-    if(part.done)break;
-   }
-  }finally{el.disabled=false;}
-  afterYearChange(selected+' ativado: '+total.opened+' ciclo(s) novo(s), '+total.switched+' alternado(s), '+total.unchanged+' já estavam no ano'+(total.skipped?', '+total.skipped+' sem ciclo nesse ano':'')+'.');
+  afterYearChange('Exibindo '+selected+'.');
  };
 
  // --- Média do ano anterior no perfil do aluno ---

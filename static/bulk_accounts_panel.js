@@ -44,7 +44,7 @@ function bulkAccountsPanel(){
  if(!manages())return '';
  const inspected=!!bulkAccountsDraft?.inspection;
  const fileName=bulkAccountsDraft?.filename||'Nenhum arquivo selecionado.';
- return `<section class="card bulk-accounts-panel" data-bulk-accounts-panel id="bulk-accounts-panel"><h2>Cadastro de alunos em lote</h2><p>Use o mesmo Excel de resultados, com a aba <strong>DADOS DOS ALUNOS</strong>. As contas existentes são preservadas e os nomes ausentes são cadastrados como <strong>Aluno</strong>. A senha provisória vale <strong>7 dias</strong>.</p>${bulkAccountsProgressHtml()}<label>Arquivo Excel<input id="bulk-accounts-file" type="file" accept=".xlsx"></label><p id="bulk-accounts-filename" class="micro">${esc(fileName)}</p><div class="actions">${button('Ler e conferir arquivo','bulk-accounts-inspect','secondary',bulkAccountsDraft?.file&&!bulkAccountsBusy?'':'disabled')}${button('Limpar','bulk-accounts-reset','secondary',bulkAccountsBusy?'disabled':'')}</div><div id="bulk-accounts-inspection">${bulkAccountsInspectionHtml()}</div><label>Senha provisória comum para as novas contas<div class="bulk-password-row"><input id="bulk-accounts-password" name="bulk-accounts-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Digite de 8 a 128 caracteres"><button type="button" class="secondary" data-act="bulk-accounts-toggle-password" aria-label="Mostrar senha provisória">Mostrar</button></div></label><p class="micro">A senha será aplicada somente às contas novas. Cada aluno deverá alterá-la no primeiro acesso.</p><div class="actions">${button(bulkAccountsBusy?'Processando…':'Criar contas ausentes','bulk-accounts-create','primary',inspected&&!bulkAccountsBusy?'':'disabled')}${button('?','bulk-accounts-help','secondary','aria-label="Explicar cadastro em lote" title="Explicar cadastro em lote"')}</div><div id="bulk-accounts-result">${bulkAccountsResultHtml()}</div></section>`;
+ return `<section class="card bulk-accounts-panel" data-bulk-accounts-panel id="bulk-accounts-panel"><h2>Cadastro de alunos em lote</h2><p>Use o mesmo Excel de resultados, com a aba <strong>DADOS DOS ALUNOS</strong>. As contas existentes são preservadas e os nomes ausentes são cadastrados como <strong>Aluno</strong>. Cada aluno novo recebe o login <strong>nome.sobrenomeN</strong>, a senha provisória padrão (<strong>qivestibulares</strong> + ano letivo vigente), válida pelo prazo definido pela gestão, e é matriculado no ano vigente, na turma do arquivo.</p>${bulkAccountsProgressHtml()}<label>Arquivo Excel<input id="bulk-accounts-file" type="file" accept=".xlsx"></label><p id="bulk-accounts-filename" class="micro">${esc(fileName)}</p><div class="actions">${button('Ler e conferir arquivo','bulk-accounts-inspect','secondary',bulkAccountsDraft?.file&&!bulkAccountsBusy?'':'disabled')}${button('Limpar','bulk-accounts-reset','secondary',bulkAccountsBusy?'disabled':'')}</div><div id="bulk-accounts-inspection">${bulkAccountsInspectionHtml()}</div><p class="micro">A senha padrão vale só para as contas novas. Cada aluno deverá alterá-la no primeiro acesso.</p><div class="actions">${button(bulkAccountsBusy?'Processando…':'Criar contas ausentes','bulk-accounts-create','primary',inspected&&!bulkAccountsBusy?'':'disabled')}${button('?','bulk-accounts-help','secondary','aria-label="Explicar cadastro em lote" title="Explicar cadastro em lote"')}</div><div id="bulk-accounts-result">${bulkAccountsResultHtml()}</div></section>`;
 }
 
 function bulkAccountsInsertPanel(html){
@@ -68,13 +68,7 @@ if(typeof coordinatorView==='function'){
  coordinatorView=function(){return bulkAccountsInsertPanel(bulkAccountsOriginalCoordinatorView());};
 }
 
-// O importador passa a apontar para o cadastro centralizado, evitando dois fluxos concorrentes.
-if(typeof resultImportBulkAccountsPanel==='function'){
- resultImportBulkAccountsPanel=function(){
-  return `<section class="card" style="margin-top:1rem"><h3>Contas dos alunos</h3><p>O cadastro em lote foi centralizado no Painel Master/Coordenação. O arquivo selecionado pode ser encaminhado para lá sem nova seleção.</p><div class="actions">${button('Abrir cadastro em lote','bulk-accounts-open','primary')}</div></section>`;
- };
-}
-
+// v3.20.0: a importação de resultados cadastra os alunos ausentes sozinha; este painel continua para listas avulsas.
 acts['bulk-accounts-open']=()=>{
  if(typeof resultImportDraft!=='undefined'&&resultImportDraft?.file){
   bulkAccountsDraft={file:resultImportDraft.file,filename:resultImportDraft.filename,date:resultImportDraft.date||resultImportDraft.inspection?.date||'',inspection:resultImportDraft.inspection||null,fromResultImport:true};
@@ -86,11 +80,6 @@ acts['bulk-accounts-open']=()=>{
  setTimeout(()=>document.getElementById('bulk-accounts-panel')?.scrollIntoView({behavior:'smooth',block:'start'}),50);
 };
 
-acts['bulk-accounts-toggle-password']=el=>{
- const field=document.getElementById('bulk-accounts-password');if(!field)return;
- const show=field.type==='password';field.type=show?'text':'password';
- el.textContent=show?'Ocultar':'Mostrar';el.setAttribute('aria-label',show?'Ocultar senha provisória':'Mostrar senha provisória');
-};
 
 acts['bulk-accounts-help']=()=>modal('Cadastro de alunos em lote','<p><strong>Etapa 1:</strong> selecione o Excel que contém DADOS DOS ALUNOS.</p><p><strong>Etapa 2:</strong> confira a quantidade de participantes reconhecidos.</p><p><strong>Etapa 3:</strong> defina a senha provisória e crie apenas as contas ausentes.</p><p><strong>Etapa 4:</strong> o sistema atualiza a lista de contas e, quando o arquivo veio da importação de resultados, refaz o vínculo pelos nomes.</p><p>Contas existentes não são alteradas. O login da planilha é usado quando válido; caso esteja vazio, um login é gerado automaticamente.</p>',null);
 
@@ -118,8 +107,7 @@ function bulkAccountsMergeResult(total,part){
 
 acts['bulk-accounts-create']=async()=>{
  if(!bulkAccountsDraft?.inspection)throw new Error('Leia e confira o arquivo antes de criar as contas.');
- const field=document.getElementById('bulk-accounts-password');const password=field?.value||'';
- if(password.length<8||password.length>128)throw new Error('A senha provisória deve ter de 8 a 128 caracteres.');
+ const field=null;let password='';
  const rows=bulkAccountsDraft.inspection.rows||0;
  if(!confirm(`Criar somente as contas de Aluno ausentes entre ${rows} participante(s)?`))return;
  bulkAccountsBusy=true;bulkAccountsPassword=password;bulkAccountsResult=null;
@@ -130,7 +118,8 @@ acts['bulk-accounts-create']=async()=>{
   while(offset<rows){
    const end=Math.min(rows,offset+chunkSize);
    bulkAccountsSetStatus(2,`Criando perfis ${offset+1} a ${end} de ${rows}…`,'',Math.round(100*offset/Math.max(rows,1)));
-   const part=await api('/api/accounts/bulk-from-results',{file:bulkAccountsDraft.file,filename:bulkAccountsDraft.filename,date:bulkAccountsDraft.date||'',password,offset,limit:chunkSize});
+   const part=await api('/api/accounts/bulk-from-results',{file:bulkAccountsDraft.file,filename:bulkAccountsDraft.filename,date:bulkAccountsDraft.date||'',offset,limit:chunkSize});
+   password=part.password||password;bulkAccountsPassword=password;
    for(const student of part.created||[]){
     const history=await chooseHistory(student.name,part.historyYear,student.historyCandidates||[]);
     if(history.historySource)await api('/api/history/link-profile',{target:student.id,...history});
@@ -159,7 +148,7 @@ acts['bulk-accounts-download']=()=>{
  const rows=bulkAccountsResult?.created||[];
  if(!rows.length)throw new Error('Nenhuma conta nova foi criada neste lote.');
  if(!bulkAccountsPassword)throw new Error('A senha provisória não está mais disponível nesta sessão.');
- csv('Acessos_provisorios_alunos.csv', [['Nome','Login','Senha provisória','Troca obrigatória no primeiro acesso','Válida até'],...rows.map(x=>[x.name,x.username,bulkAccountsPassword,'SIM',new Date(Date.now()+7*864e5).toLocaleDateString('pt-BR')])]);
+ csv('Acessos_provisorios_alunos.csv', [['Nome','Login','Senha provisória','Turma','Troca obrigatória no primeiro acesso','Válida até'],...rows.map(x=>[x.name,x.username,bulkAccountsPassword,x.turma||'','SIM',x.expiresAt?new Date(x.expiresAt*1000).toLocaleString('pt-BR'):''])]);
 };
 
 acts['bulk-accounts-return-import']=()=>{view='result-import';render();window.scrollTo(0,0);};

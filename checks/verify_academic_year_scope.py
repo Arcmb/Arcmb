@@ -1,4 +1,4 @@
-"""Ano letivo: resumo só do ano em exibição, média do ano anterior, vínculo por cadastro e ativação em lote."""
+"""Ano letivo: resumo só do ano em exibição, média do ano anterior, vínculo por cadastro e consulta sem mover alunos (v3.20.0)."""
 from pathlib import Path
 import json
 import tempfile
@@ -6,7 +6,8 @@ import tempfile
 import academic_history as HISTORY
 import model_data as MODEL
 import planner as P
-from webapp import (App, academic_year_activate_all, academic_year_schema, academic_year_set_self, academic_year_status,
+import school_year as SCHOOL_YEAR
+from webapp import (App, academic_year_open, academic_year_schema, academic_year_set_self, academic_year_status,
                     HTTPError)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,7 @@ def main():
             old_italo = app.db.create_user(c, 'italo.machado', 'Italo Machado', 'AlunoTest991!', 'aluno', False)
             new_italo = app.db.create_user(c, 'italo.machado.5471', 'Italo Machado', 'AlunoTest991!', 'aluno', False)
             set_year(app, c, master['id'], 2027)
+            SCHOOL_YEAR.set_setting(app, c, 'academic_year_current', 2027, master['id'])
             set_year(app, c, angelo, 2027)
             set_year(app, c, old_italo, 2026)
             set_year(app, c, new_italo, 2027)
@@ -84,8 +86,8 @@ def main():
                 raise AssertionError('A student must not switch the academic year.')
             academic_year_set_self(app, c, master, 2027)
             status = academic_year_status(app, c, master, master['id'], HTTPError)
-            require(status['ownAccount'] and 2026 in status['selectableYears'] and 2028 in status['selectableYears'],
-                    'Own year panel must offer past years and the next one.')
+            require(status['ownAccount'] and 2026 in status['selectableYears'] and 2028 not in status['selectableYears'],
+                    'Own year panel offers past years only; the next year needs two approvals.')
 
             # Vínculo: uma opção por cadastro do ano anterior, levando todos os resultados.
             found = HISTORY.search_accounts(app, c, 'italo', 2026, new_italo)
@@ -98,23 +100,27 @@ def main():
             require(prev['linkedAccounts'][0]['username'] == 'italo.machado', 'Linked account must be listed.')
             require(HISTORY.linked_accounts(app, c, new_italo, 2026)[0]['id'] == old_italo, 'linked_accounts must list the source.')
 
-            # Ativar 2027 para todos: quem está em 2026 abre o ciclo 2027; quem já está, fica.
+            # Ninguém é levado a um ano que a escola ainda não iniciou (2028 exige duas aprovações).
             bruna = app.db.create_user(c, 'bruna.reis', 'Bruna Reis', 'AlunoTest991!', 'aluno', False)
             set_year(app, c, bruna, 2026)
-            done = academic_year_activate_all(app, c, master, 2027, 0, HTTPError)
-            require(done['done'] and done['opened'] >= 1 and done['unchanged'] == 2, f'Unexpected activate-all result: {done}')
+            try:
+                academic_year_open(app, c, master, bruna, 2028, HTTPError, registration=True)
+            except ValueError as exc:
+                require('ainda não foi iniciado' in str(exc), f'Unexpected message: {exc}')
+            else:
+                raise AssertionError('A student must not be enrolled in a year the school has not started.')
             year_of = lambda uid: app.db.execute(c, 'SELECT active_year FROM hmay_academic_year WHERE user_id=?', (uid,)).fetchone()['active_year']
-            require(year_of(bruna) == 2027, 'Students in 2026 must move to 2027.')
-            require(app.db.execute(c, 'SELECT 1 FROM hmay_academic_cycles WHERE user_id=? AND academic_year=2026', (bruna,)).fetchone(),
-                    'The 2026 routine must be archived.')
-            require(year_of(old_italo) == 2026, 'An old account already linked to a new one must not be moved (no duplicate student).')
+            require(year_of(bruna) == 2026, 'A 2026 student stays in 2026.')
+            academic_year_open(app, c, master, bruna, 2027, HTTPError, registration=True)
+            require(year_of(bruna) == 2027, 'Explicit enrollment in the current year still works.')
 
     js = (ROOT / 'static' / 'academic_year.js').read_text(encoding='utf-8')
-    for marker in ["acts['academic-year-self']", "acts['academic-year-all']", '/api/academic-year/all', 'previousYearCard', 'Ativar só para mim']:
+    for marker in ["acts['academic-year-self']", 'previousYearCard', 'Ver este ano']:
         require(marker in js, f'Missing academic-year UI marker: {marker}')
+    require('/api/academic-year/all' not in js and "acts['academic-year-all']" not in js, 'Activate-all must be gone (v3.20.0).')
     app_js = (ROOT / 'static' / 'app.js').read_text(encoding='utf-8')
     require("api('/api/history/link',{target:student.id,source:d.source,year})" in app_js, 'History link must send the source account.')
-    print('MEUCRONOGRAMA_ACADEMIC_YEAR_SCOPE_CHECK_OK: year-scoped summary, previous-year average, account link and activate-all passed.', flush=True)
+    print('MEUCRONOGRAMA_ACADEMIC_YEAR_SCOPE_CHECK_OK: year-scoped summary, previous-year average, account link and consultation without moving students passed.', flush=True)
 
 
 if __name__ == '__main__':

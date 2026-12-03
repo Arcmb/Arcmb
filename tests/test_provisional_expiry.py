@@ -1,4 +1,4 @@
-"""v3.7.17 — validade de 7 dias da senha provisória. Contas sintéticas; SQLite temporário.
+"""v3.7.17 — validade da senha provisória (padrão de 10 dias desde a v3.20.0, escolhida pela gestão). Contas sintéticas; SQLite temporário.
 
 Executar depois do build:  python -m unittest tests/test_provisional_expiry.py
 """
@@ -57,12 +57,12 @@ class ProvisionalExpiryTests(unittest.TestCase):
         self.assertEqual(result['status'], 200)
         return result['data']['id']
 
-    def test_new_account_gets_seven_days(self):
+    def test_new_account_gets_default_validity(self):
         uid = self.create_by_coordinator('novo.prazo')
         with self.app.db.connection() as c:
             limit = PA.expires_at(self.app, c, uid)
         import time
-        self.assertAlmostEqual(limit - time.time(), 7 * 86400, delta=60)
+        self.assertAlmostEqual(limit - time.time(), 10 * 86400, delta=60)
         self.assertEqual(try_login(self.app, 'novo.prazo', TEMP)[0], 303)
 
     def test_expired_password_blocks_login_and_session(self):

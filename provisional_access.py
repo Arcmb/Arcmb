@@ -1,7 +1,8 @@
 """Validade da senha provisória (v3.7.17).
 
-Regras definidas pelo responsável em 18/11/2026:
-- Toda senha provisória definida a partir desta versão vale 7 dias.
+Regras definidas pelo responsável em 18/11/2026 (validade revista em 03/12/2026, v3.20.0):
+- Toda senha provisória vale o número de dias escolhido pela gestão (padrão 10, de 1 a 60;
+  veja school_year.provisional_days). Mudar a validade não altera prazos já registrados.
 - Contas já existentes sem prazo registrado não expiram (base do ano atual).
 - Senha vencida: login recusado com orientação para procurar a coordenação.
 - Master e coordenação podem renovar a senha provisória de um aluno que ainda
@@ -15,8 +16,8 @@ import datetime as _dt
 import hashlib
 import time
 
-VALIDITY_SECONDS = 7 * 86400
-EXPIRED_MESSAGE = 'Sua senha provisória expirou. Procure a coordenação para receber uma nova.'
+VALIDITY_SECONDS = 10 * 86400  # padrão; o valor em uso vem de school_year.provisional_days
+EXPIRED_MESSAGE = 'Sua senha provisória expirou. Solicite uma nova senha à coordenação.'
 STUDENT_ROLES = ('aluno', 'user')
 
 
@@ -32,10 +33,18 @@ def _row(row, key):
         return None
 
 
+def validity_seconds(app, c):
+    try:
+        import school_year
+        return school_year.provisional_days(app, c) * 86400
+    except Exception:
+        return VALIDITY_SECONDS
+
+
 def start(app, c, target_id, actor_id='', now=None):
-    """Inicia (ou reinicia) o prazo de 7 dias da senha provisória da conta."""
+    """Inicia (ou reinicia) o prazo da senha provisória da conta (validade definida pela gestão)."""
     stamp = int(now if now is not None else time.time())
-    expires = stamp + VALIDITY_SECONDS
+    expires = stamp + validity_seconds(app, c)
     app.db.execute(c, 'DELETE FROM hmay_provisional WHERE user_id=?', (target_id,))
     app.db.execute(c, 'INSERT INTO hmay_provisional(user_id,expires_at,set_by,set_at) VALUES (?,?,?,?)',
                    (target_id, expires, str(actor_id or ''), _dt.datetime.fromtimestamp(stamp, _dt.timezone.utc).isoformat()))

@@ -21,6 +21,7 @@ import enem_items as ENEM_ITEMS
 import school_reports as SCHOOL_REPORTS  # === SCHOOL REPORTS V3.10.0 ===
 import motor_profiles as MOTOR  # === MOTOR PROFILES V3.9.0 ===
 import provisional_access as PROVISIONAL  # === PROVISIONAL EXPIRY V3.7.17 ===
+import school_year as SCHOOL_YEAR  # === ANO LETIVO DA ESCOLA V3.20.0 ===
 EXAMS.analyse=AREA_WORKBOOK.analyse
 
 BASE=Path(__file__).resolve().parent
@@ -146,24 +147,38 @@ def _bulk_unique_login(base, used_logins):
     return candidate
 
 
-def bulk_create_student_accounts(app, c, user, students, provisional_password):
+def bulk_create_student_accounts(app, c, user, students, provisional_password=None):
+    """Cadastra os alunos da importação de resultados que ainda não estão no ano vigente (v3.20.0).
+
+    Cada aluno novo recebe o login primeironome.ultimonomeN (N = número sequencial do aluno),
+    a senha provisória padrão (qivestibulares + ano vigente), a matrícula no ano vigente e a
+    turma informada no arquivo. Se houver exatamente um cadastro do ano anterior com o mesmo
+    nome, os resultados dele passam a compor a média do ano anterior do aluno novo.
+    """
     if user.get('role') not in ('master', 'coordenador'):
         raise PermissionError('Cadastro em lote reservado ao Master e à coordenação.')
-    password = valid_password(provisional_password)
-    password_digest = password_hash(password)
     if not isinstance(students, list) or not students:
         raise ValueError('O arquivo não possui alunos para cadastrar.')
     if len(students) > 5000:
         raise ValueError('O cadastro em lote aceita até 5.000 linhas por arquivo.')
+    academic_year_schema(app, c)
+    student_classes_schema(app, c)
+    year = SCHOOL_YEAR.current_year(app, c)
+    for student in students:
+        date = str(student.get('date') or '')
+        if len(date) >= 4 and date[:4].isdigit() and int(date[:4]) != year:
+            raise ValueError(f'O cadastro automático vale só para resultados do ano letivo vigente ({year}). '
+                             f'Este arquivo tem resultados de {date[:4]}.')
+    password = SCHOOL_YEAR.default_password(app, c)
+    password_digest = password_hash(password)
+    by_year = SCHOOL_YEAR.enrolled_years(app, c)
+    lookup, _by_id = _student_class_registry(app, c)
 
     rows = app.db.execute(
         c,
         "SELECT id,username,name,role,active FROM hmay_users WHERE role<>'deleted' ORDER BY name,username"
     ).fetchall()
-    used_logins = {
-        str(_bulk_row_value(row, 'username')).strip().lower()
-        for row in rows
-    }
+    used_logins = {str(_bulk_row_value(row, 'username')).strip().lower() for row in rows}
     by_name_students = {}
     by_name_other = {}
     for row in rows:
@@ -181,7 +196,7 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password):
     account_count = int(app.db.execute(c, "SELECT COUNT(*) AS n FROM hmay_users WHERE role<>'deleted'").fetchone()['n'])
 
     for student in students:
-        name = str(student.get('name') or '').strip()
+        name = ' '.join(str(student.get('name') or '').split())
         normalized = _bulk_normalize_name(name)
         if not normalized or not 1 < len(name) <= 150:
             conflicts.append({'name': name or '(sem nome)', 'reason': 'Nome ausente ou inválido.'})
@@ -192,60 +207,30 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password):
         seen_file.add(normalized)
 
         requested_login = str(student.get('login') or '').strip().lower()
-        matching_students = by_name_students.get(normalized, [])
-        if matching_students:
-            active_matches = [row for row in matching_students if bool(_bulk_row_value(row, 'active', 0))]
-            if len(active_matches) == 1:
-                row = active_matches[0]
-                existing.append({
-                    'name': name,
-                    'username': _bulk_row_value(row, 'username'),
-                    'id': _bulk_row_value(row, 'id'),
-                    'status': 'already_exists',
-                })
-                continue
-            if len(active_matches) > 1 and requested_login:
-                selected = [
-                    row for row in active_matches
-                    if str(_bulk_row_value(row, 'username')).lower() == requested_login
-                ]
-                if len(selected) == 1:
-                    row = selected[0]
-                    existing.append({
-                        'name': name,
-                        'username': _bulk_row_value(row, 'username'),
-                        'id': _bulk_row_value(row, 'id'),
-                        'status': 'already_exists',
-                    })
-                    continue
-            if active_matches:
-                conflicts.append({'name': name, 'reason': 'Há mais de uma conta de aluno com esse nome. Informe o login para desempatar.'})
-            else:
-                conflicts.append({'name': name, 'reason': 'Já existe uma conta de aluno desativada com esse nome. Reative-a no painel.'})
+        matching = [row for row in by_name_students.get(normalized, []) if bool(_bulk_row_value(row, 'active', 0))]
+        this_year = [row for row in matching if year in by_year.get(_bulk_row_value(row, 'id'), ())]
+        if requested_login and len(this_year) > 1:
+            this_year = [row for row in this_year if str(_bulk_row_value(row, 'username')).lower() == requested_login]
+        if len(this_year) == 1:
+            row = this_year[0]
+            existing.append({'name': name, 'username': _bulk_row_value(row, 'username'),
+                             'id': _bulk_row_value(row, 'id'), 'status': 'already_exists'})
             continue
-
+        if len(this_year) > 1:
+            conflicts.append({'name': name, 'reason': f'Há mais de um aluno com esse nome em {year}. Informe o LOGIN no arquivo para desempatar.'})
+            continue
         if by_name_other.get(normalized):
             conflicts.append({'name': name, 'reason': 'Já existe uma conta de outro perfil com esse mesmo nome.'})
             continue
-
-        generated = not bool(requested_login)
-        if requested_login:
-            try:
-                login = username(requested_login)
-            except ValueError as exc:
-                conflicts.append({'name': name, 'reason': str(exc)})
-                continue
-            if login in used_logins:
-                conflicts.append({'name': name, 'reason': f'O login {login} já está em uso.'})
-                continue
-        else:
-            login = _bulk_unique_login(_bulk_login_base(name), used_logins)
-
         if account_count >= 10000:
             conflicts.append({'name': name, 'reason': 'Limite de 10.000 contas atingido.'})
             continue
 
         target_id = P.uid()
+        login = SCHOOL_YEAR.numbered_login(name, SCHOOL_YEAR.student_number(app, c, target_id))
+        if login in used_logins:
+            conflicts.append({'name': name, 'reason': f'O login {login} já está em uso.'})
+            continue
         stamp = P.now().isoformat()
         inserted = app.db.execute(
             c,
@@ -257,28 +242,32 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password):
             conflicts.append({'name': name, 'reason': f'O login {login} passou a ser utilizado por outra conta.'})
             used_logins.add(login)
             continue
-        profile = P.default_profile(name, target_id)
-        app.db.execute(
-            c,
-            'INSERT INTO hmay_state(user_id,profile,version,updated_at) VALUES (?,?,?,?)',
-            (target_id, encode(profile), 1, stamp),
-        )
-        set_student_creation_year(app,c,user['id'],target_id)
+        app.db.execute(c, 'INSERT INTO hmay_state(user_id,profile,version,updated_at) VALUES (?,?,?,?)',
+                       (target_id, encode(P.default_profile(name, target_id)), 1, stamp))
+        set_student_creation_year(app, c, user['id'], target_id)
         app.event(c, user, target_id, 'account_created_bulk_results')
-        PROVISIONAL.start(app, c, target_id, user.get('id'))
+        limit = PROVISIONAL.start(app, c, target_id, user.get('id'))
+        turma = ''
+        found_class = lookup.get(PERF.norm(student.get('group') or '')) if student.get('group') else None
+        if found_class:
+            _student_class_set(app, c, target_id, found_class['id'], found_class['name'], True)
+            app.event(c, user, target_id, 'student_class_enrolled')
+            turma = found_class['name']
+        # Mesmo aluno no ano anterior (um único cadastro com o mesmo nome): leva a média de lá.
+        previous = [row for row in matching if (year - 1) in by_year.get(_bulk_row_value(row, 'id'), ())]
+        linked = None
+        if len(previous) == 1:
+            HISTORY.link(app, c, user, target_id, year - 1, _bulk_row_value(previous[0], 'id'), '')
+            linked = _bulk_row_value(previous[0], 'username')
         created.append({
-            'name': name,
-            'username': login,
-            'id': target_id,
-            'generatedLogin': generated,
-            'historyCandidates': HISTORY.candidates(app,c,name,_academic_year_active(app,c,user['id'])-1),
-            'status': 'created',
+            'name': name, 'username': login, 'id': target_id, 'turma': turma,
+            'groupInFile': str(student.get('group') or ''), 'linkedPrevious': linked,
+            'expiresAt': limit, 'status': 'created',
         })
         used_logins.add(login)
-        by_name_students.setdefault(normalized, []).append({
-            'id': target_id, 'username': login, 'name': name,
-            'role': 'aluno', 'active': 1,
-        })
+        by_year[target_id] = {year}
+        by_name_students.setdefault(normalized, []).append({'id': target_id, 'username': login, 'name': name,
+                                                            'role': 'aluno', 'active': 1})
         account_count += 1
 
     return {
@@ -286,6 +275,9 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password):
         'existing': existing,
         'conflicts': conflicts,
         'duplicateRows': duplicate_rows,
+        'academicYear': year,
+        'password': password,
+        'provisionalDays': SCHOOL_YEAR.provisional_days(app, c),
         'summary': {
             'rows': len(students),
             'uniqueNames': len(seen_file),
@@ -502,7 +494,7 @@ def simple_student_preview(app, c, user, students):
     if user.get('role') not in ('master', 'coordenador'):
         raise PermissionError('Cadastro de alunos reservado ao Master e à coordenação.')
     academic_year_schema(app, c)
-    year = _academic_year_active(app, c, user['id'])
+    year = SCHOOL_YEAR.current_year(app, c)
     lookup, by_id = _student_class_registry(app, c)
     links = _student_class_links(app, c, lookup, by_id)
     accounts = app.db.execute(
@@ -758,14 +750,11 @@ def _academic_year_active(app,c,target_id):
     account=app.db.execute(c,'SELECT role,created_at FROM hmay_users WHERE id=?',(target_id,)).fetchone()
     if account and account['role'] in ('user','aluno'):
         return int(account['created_at'][:4])
-    if account and account['role']=='coordenador':
-        owner=app.db.execute(c,'''SELECT y.active_year FROM hmay_academic_year y
-            JOIN hmay_users u ON u.id=y.user_id WHERE u.username=?''',(app.owner,)).fetchone()
-        if owner:return int(owner['active_year'])
-    return int(P.now().year)
+    return SCHOOL_YEAR.current_year(app,c)
 
 def set_student_creation_year(app,c,actor_id,student_id):
-    year=_academic_year_active(app,c,actor_id)
+    academic_year_schema(app,c)
+    year=SCHOOL_YEAR.current_year(app,c)
     app.db.execute(c,'INSERT INTO hmay_academic_year(user_id,active_year,updated_at) VALUES (?,?,?)',
                    (student_id,year,P.now().isoformat()))
 
@@ -796,7 +785,11 @@ def academic_year_status(app,c,user,target_id,HTTPError):
     years=sorted({active,*[int(r['academic_year']) for r in archived]})
     own=str(target['id'])==str(user.get('id'))
     result={'student':{'id':target['id'],'name':target['name'],'username':target['username'],'active':bool(target['active'])},'activeYear':active,'archived':archived,'availableYears':years,'nextYear':max(years)+1 if years else active+1,'ownAccount':own}
-    if own:result['selectableYears']=_academic_years_known(app,c,active)
+    current=SCHOOL_YEAR.current_year(app,c)
+    result['currentYear']=current
+    # Um aluno só passa para um ano que a escola já iniciou.
+    result['nextYear']=result['nextYear'] if result['nextYear']<=current else None
+    if own:result['selectableYears']=SCHOOL_YEAR.years_with_data(app,c)
     return result
 
 def academic_year_open(app,c,user,target_id,new_year,HTTPError,registration=False):
@@ -813,6 +806,8 @@ def academic_year_open(app,c,user,target_id,new_year,HTTPError,registration=Fals
         raise ValueError('A matrícula deve ser feita em um ano posterior ao ciclo ativo.')
     if not registration and new_year!=current+1:raise ValueError('O próximo ano letivo deve ser '+str(current+1)+'.')
     if not 2020<=new_year<=2100:raise ValueError('Ano letivo fora do intervalo permitido.')
+    if new_year>SCHOOL_YEAR.current_year(app,c):
+        raise ValueError('O ano letivo '+str(new_year)+' ainda não foi iniciado pela gestão (aprovação de duas contas).')
     stamp=P.now().isoformat()
     target_cycle=app.db.execute(c,'SELECT id FROM hmay_academic_cycles WHERE user_id=? AND academic_year=?',(target_id,new_year)).fetchone()
     if target_cycle:raise HTTPError(409,'O ano '+str(new_year)+' já existe. Selecione esse ano no controle para alternar de ciclo.')
@@ -871,53 +866,11 @@ def academic_year_set_self(app,c,user,year):
     try:year=int(year)
     except (TypeError,ValueError):raise ValueError('Ano letivo inválido.')
     academic_year_schema(app,c)
-    current=_academic_year_active(app,c,user['id'])
-    if year not in _academic_years_known(app,c,current):raise ValueError('Ano letivo fora da lista disponível.')
+    if year not in SCHOOL_YEAR.years_with_data(app,c):raise ValueError('Ano letivo fora da lista disponível.')
     stamp=P.now().isoformat()
     app.db.execute(c,'INSERT INTO hmay_academic_year(user_id,active_year,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET active_year=excluded.active_year,updated_at=excluded.updated_at',(user['id'],year,stamp))
     app.event(c,user,user['id'],'academic_year_self_'+str(year))
     return {'activeYear':year}
-
-ACADEMIC_YEAR_ALL_BATCH=40
-
-def academic_year_activate_all(app,c,user,year,offset,HTTPError):
-    """Ativa o ano para todos os alunos ativos, em lotes. Também ativa o ano na conta de quem aplicou.
-
-    Aluno em ano anterior: abre o novo ciclo (a rotina atual fica guardada no ciclo antigo).
-    Aluno que já tem o ciclo: alterna para ele. Ano anterior sem ciclo: o aluno fica como está.
-    """
-    if user.get('role') not in ('master','coordenador'):
-        raise PermissionError('Somente o Master e a coordenação podem ativar o ano letivo.')
-    try:year=int(year);offset=max(0,int(offset or 0))
-    except (TypeError,ValueError):raise ValueError('Ano letivo inválido.')
-    if not 2020<=year<=2100:raise ValueError('Ano letivo fora do intervalo permitido.')
-    academic_year_schema(app,c)
-    HISTORY.schema(app,c)
-    # Conta antiga já vinculada a um cadastro novo (ex.: italo.machado -> italo.machado.5471) fica de fora:
-    # o aluno continua no ano novo pela conta nova, sem duplicar.
-    rows=app.db.execute(c,"""SELECT id FROM hmay_users WHERE role IN ('user','aluno') AND active=1
-        AND NOT EXISTS (SELECT 1 FROM hmay_history_links h WHERE h.source_id=hmay_users.id AND h.target_id<>hmay_users.id)
-        ORDER BY id""").fetchall()
-    ids=[row['id'] for row in rows]
-    batch=ids[offset:offset+ACADEMIC_YEAR_ALL_BATCH]
-    counts={'opened':0,'switched':0,'unchanged':0,'skipped':0}
-    for target_id in batch:
-        current=_academic_year_active(app,c,target_id)
-        if current==year:
-            counts['unchanged']+=1;continue
-        cycle=app.db.execute(c,'SELECT id FROM hmay_academic_cycles WHERE user_id=? AND academic_year=?',(target_id,year)).fetchone()
-        if cycle:
-            academic_year_switch(app,c,user,target_id,year,HTTPError);counts['switched']+=1
-        elif year>current:
-            academic_year_open(app,c,user,target_id,year,HTTPError,registration=True);counts['opened']+=1
-        else:
-            counts['skipped']+=1
-    next_offset=offset+len(batch)
-    done=next_offset>=len(ids)
-    if done:
-        app.db.execute(c,'INSERT INTO hmay_academic_year(user_id,active_year,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET active_year=excluded.active_year,updated_at=excluded.updated_at',(user['id'],year,P.now().isoformat()))
-        app.event(c,user,user['id'],'academic_year_all_'+str(year))
-    return {'year':year,'total':len(ids),'nextOffset':next_offset,'done':done,**counts}
 
 def academic_year_comparison(app,c,user,target_id,HTTPError):
     target=_academic_year_target(app,c,user,target_id,HTTPError)
@@ -954,6 +907,97 @@ def academic_year_comparison(app,c,user,target_id,HTTPError):
         pv=p.get('accuracy');nv=n.get('accuracy')
         area_compare.append({'name':name,'previous':pv,'current':nv,'delta':None if pv is None or nv is None else round(nv-pv,2)})
     return {'student':{'id':target['id'],'name':target['name']},'linkedResults':HISTORY.linked_results(app,c,target_id,previous),'previous':prev,'current':cur,'delta':delta,'areas':area_compare,'notice':'A comparação usa os resultados registrados em cada ano. Conteúdos e revisões do ano anterior não entram no cronograma atual.'}
+
+# === MEU CRONOGRAMA: ANO LETIVO DA ESCOLA, LOGIN E EDIÇÃO DE ALUNOS V3.20.0 ===
+def school_year_route(app,c,user,path,method,data):
+    """Ano letivo vigente, solicitação/confirmação do ano novo e validade da senha provisória."""
+    if user.get('role') not in ('master','coordenador'):raise PermissionError('Área reservada à coordenação e ao Master.')
+    if path=='/api/school-year' and method=='GET':
+        result=SCHOOL_YEAR.new_year_status(app,c,user)
+        result.update(viewYear=_academic_year_active(app,c,user['id']),years=SCHOOL_YEAR.years_with_data(app,c),
+                      provisionalDays=SCHOOL_YEAR.provisional_days(app,c),defaultPassword=SCHOOL_YEAR.default_password(app,c))
+        return result
+    if method!='POST':raise ValueError('Use POST.')
+    if path=='/api/school-year/request':return SCHOOL_YEAR.request_new_year(app,c,user,data.get('year'))
+    if path=='/api/school-year/confirm':return SCHOOL_YEAR.confirm_new_year(app,c,user,data.get('id'))
+    if path=='/api/school-year/cancel':return SCHOOL_YEAR.cancel_new_year(app,c,user,data.get('id'))
+    if path=='/api/school-year/provisional-days':return SCHOOL_YEAR.set_provisional_days(app,c,user,data.get('days'))
+    raise ValueError('Ação de ano letivo desconhecida.')
+
+def login_available(app,c,login,except_id=None):
+    """Confere o formato e se o login está livre (inclui contas desativadas e excluídas)."""
+    login=username(login)
+    row=app.db.execute(c,'SELECT id FROM hmay_users WHERE lower(username)=?',(login,)).fetchone()
+    if row and str(row['id'])!=str(except_id or ''):raise ValueError('O login '+login+' já está em uso. Escolha outro.')
+    return login
+
+def change_own_login(app,c,user,data):
+    """Cada usuário troca o próprio login; conta, senha e dados continuam os mesmos."""
+    if user['username']==app.owner:raise ValueError('O login do Master proprietário é fixo.')
+    if not password_ok(str(data.get('current','')),user['password']):raise ValueError('A senha atual não confere.')
+    login=login_available(app,c,data.get('username',''),user['id'])
+    if login==user['username']:raise ValueError('Esse já é o seu login.')
+    app.db.execute(c,'UPDATE hmay_users SET username=? WHERE id=?',(login,user['id']))
+    app.event(c,user,user['id'],'login_changed')
+    return {'ok':True,'username':login}
+
+def _managed_student(app,c,user,target_id):
+    if user.get('role') not in ('master','coordenador'):raise PermissionError('Edição de alunos reservada à coordenação e ao Master.')
+    app.require_target(user,target_id,c)
+    lock='' if app.db.local_path else ' FOR UPDATE'
+    row=app.db.execute(c,"SELECT * FROM hmay_users WHERE id=? AND role IN ('user','aluno')"+lock,(target_id,)).fetchone()
+    if not row:raise ValueError('Selecione uma conta de aluno.')
+    return row
+
+def set_student_classes(app,c,user,target_id,class_ids):
+    """Deixa o aluno exatamente nas turmas escolhidas (um vínculo por turma; o cadastro não se repete)."""
+    if not isinstance(class_ids,list) or len(class_ids)>30:raise ValueError('Lista de turmas inválida.')
+    student_classes_schema(app,c)
+    _lookup,by_id=_student_class_registry(app,c)
+    wanted={}
+    for class_id in class_ids:
+        class_id=str(class_id or '')
+        if class_id not in by_id:raise ValueError('Turma não encontrada. Atualize a página.')
+        wanted[class_id]=by_id[class_id]
+    current={row['class_id'] for row in app.db.execute(c,'SELECT class_id FROM hmay_student_classes WHERE user_id=? AND active=1',(target_id,)).fetchall()}
+    for class_id,name in wanted.items():
+        if class_id not in current:
+            _student_class_set(app,c,target_id,class_id,name,True);app.event(c,user,target_id,'student_class_enrolled')
+    for class_id in current-set(wanted):
+        app.db.execute(c,'UPDATE hmay_student_classes SET active=0,updated_at=?,canceled_at=? WHERE user_id=? AND class_id=?',
+                       (P.now().isoformat(),P.now().isoformat(),target_id,class_id))
+        app.event(c,user,target_id,'student_class_canceled')
+    return sorted(wanted.values(),key=PERF.norm)
+
+def update_student(app,c,user,data):
+    """Coordenação e Master editam nome, login e turmas do aluno sem criar outro cadastro."""
+    row=_managed_student(app,c,user,str(data.get('id') or ''))
+    name=' '.join(str(data.get('name') or '').split())
+    if not 1<len(name)<=150:raise ValueError('Nome precisa ter de 2 a 150 caracteres.')
+    login=login_available(app,c,data.get('username',''),row['id'])
+    if name!=row['name']:
+        app.db.execute(c,'UPDATE hmay_users SET name=? WHERE id=?',(name,row['id']))
+        state=app.db.execute(c,'SELECT profile FROM hmay_state WHERE user_id=?'+('' if app.db.local_path else ' FOR UPDATE'),(row['id'],)).fetchone()
+        if state:
+            profile=json.loads(state['profile']);profile['name']=name
+            app.db.execute(c,'UPDATE hmay_state SET profile=?,version=version+1,updated_at=? WHERE user_id=?',(encode(profile),P.now().isoformat(),row['id']))
+    if login!=row['username']:
+        app.db.execute(c,'UPDATE hmay_users SET username=? WHERE id=?',(login,row['id']))
+    turmas=set_student_classes(app,c,user,row['id'],data['classIds']) if 'classIds' in data else None
+    app.event(c,user,row['id'],'student_updated')
+    return {'ok':True,'id':row['id'],'name':name,'username':login,'turmas':turmas}
+
+def new_student_password(app,c,user,data):
+    """Gera outra senha provisória; a anterior deixa de valer e as sessões do aluno são encerradas."""
+    row=_managed_student(app,c,user,str(data.get('id') or ''))
+    alphabet='abcdefghjkmnpqrstuvwxyz23456789'
+    password=''.join(secrets.choice(alphabet) for _ in range(10))
+    app.db.execute(c,'UPDATE hmay_users SET password=?,must_change=1 WHERE id=?',(password_hash(password),row['id']))
+    app.db.execute(c,'DELETE FROM hmay_sessions WHERE user_id=?',(row['id'],))
+    limit=PROVISIONAL.start(app,c,row['id'],user['id'])
+    app.event(c,user,row['id'],'student_password_generated')
+    return {'ok':True,'name':row['name'],'username':row['username'],'password':password,
+            'expiresAt':PROVISIONAL._display(limit),'days':SCHOOL_YEAR.provisional_days(app,c)}
 
 
 class App:
@@ -1032,6 +1076,7 @@ class App:
         def prepare(status,headers):pending.update(status=status,headers=headers)
         try:body=self.handle(e,prepare)
         except HTTPError as ex:body=self.reply(prepare,ex.status,dict(error=ex.message))
+        except PermissionError as ex:body=self.reply(prepare,403,dict(error=str(ex)))
         except (ValueError,KeyError,TypeError,StopIteration,OverflowError)as ex:
             message=str(ex)if isinstance(ex,ValueError)else 'Dados incompletos ou registro não encontrado.'
             payload=dict(error=message)
@@ -1047,7 +1092,7 @@ class App:
         path=e.get('PATH_INFO','/');method=e.get('REQUEST_METHOD','GET').upper()
         if method not in ('GET','POST'):raise HTTPError(405,'Método não permitido.')
         if path.startswith('/static/'):
-            allowed={'app.js':'application/javascript; charset=utf-8','import_fixes.js':'application/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','login.js':'application/javascript; charset=utf-8','performance.js':'application/javascript; charset=utf-8','adaptive.js':'application/javascript; charset=utf-8','selective.js':'application/javascript; charset=utf-8','import_wizard.js':'application/javascript; charset=utf-8','area_tabs.js':'application/javascript; charset=utf-8','coordinator_accounts.js':'application/javascript; charset=utf-8','routine_entries.js':'application/javascript; charset=utf-8','two_tab.js':'application/javascript; charset=utf-8','result_export.js':'application/javascript; charset=utf-8','result_import.js':'application/javascript; charset=utf-8','bulk_accounts_panel.js':'application/javascript; charset=utf-8','simple_accounts_panel.js':'application/javascript; charset=utf-8','return_to_owner.js':'application/javascript; charset=utf-8','student_summary.js':'application/javascript; charset=utf-8','tri_scores.js':'application/javascript; charset=utf-8','study_schedule.js':'application/javascript; charset=utf-8','schedule_admin_refinement.js':'application/javascript; charset=utf-8','student_guidance.js':'application/javascript; charset=utf-8','review_table_page.js':'application/javascript; charset=utf-8','review_history.js':'application/javascript; charset=utf-8','review_calendar_table.js':'application/javascript; charset=utf-8','discipline_colors.js':'application/javascript; charset=utf-8','responsive_ui_refinement.js':'application/javascript; charset=utf-8','use_guide.js':'application/javascript; charset=utf-8','provisional_renewal.js':'application/javascript; charset=utf-8','student_view_v2.js':'application/javascript; charset=utf-8','motor_profiles.js':'application/javascript; charset=utf-8','school_reports.js':'application/javascript; charset=utf-8','disciplines_catalog.js':'application/javascript; charset=utf-8','enem_items.js':'application/javascript; charset=utf-8','onboarding.js':'application/javascript; charset=utf-8','csp_style_shim.js':'application/javascript; charset=utf-8','qi_extras.css':'text/css; charset=utf-8','academic_year.js':'application/javascript; charset=utf-8','qi-logo.svg':'image/svg+xml; charset=utf-8','model_data.js':'application/javascript; charset=utf-8','icon.svg':'image/svg+xml','manifest.webmanifest':'application/manifest+json'}
+            allowed={'app.js':'application/javascript; charset=utf-8','import_fixes.js':'application/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','login.js':'application/javascript; charset=utf-8','performance.js':'application/javascript; charset=utf-8','adaptive.js':'application/javascript; charset=utf-8','selective.js':'application/javascript; charset=utf-8','import_wizard.js':'application/javascript; charset=utf-8','area_tabs.js':'application/javascript; charset=utf-8','coordinator_accounts.js':'application/javascript; charset=utf-8','routine_entries.js':'application/javascript; charset=utf-8','two_tab.js':'application/javascript; charset=utf-8','result_export.js':'application/javascript; charset=utf-8','result_import.js':'application/javascript; charset=utf-8','bulk_accounts_panel.js':'application/javascript; charset=utf-8','school_year.js':'application/javascript; charset=utf-8','simple_accounts_panel.js':'application/javascript; charset=utf-8','return_to_owner.js':'application/javascript; charset=utf-8','student_summary.js':'application/javascript; charset=utf-8','tri_scores.js':'application/javascript; charset=utf-8','study_schedule.js':'application/javascript; charset=utf-8','schedule_admin_refinement.js':'application/javascript; charset=utf-8','student_guidance.js':'application/javascript; charset=utf-8','review_table_page.js':'application/javascript; charset=utf-8','review_history.js':'application/javascript; charset=utf-8','review_calendar_table.js':'application/javascript; charset=utf-8','discipline_colors.js':'application/javascript; charset=utf-8','responsive_ui_refinement.js':'application/javascript; charset=utf-8','use_guide.js':'application/javascript; charset=utf-8','provisional_renewal.js':'application/javascript; charset=utf-8','student_view_v2.js':'application/javascript; charset=utf-8','motor_profiles.js':'application/javascript; charset=utf-8','school_reports.js':'application/javascript; charset=utf-8','disciplines_catalog.js':'application/javascript; charset=utf-8','enem_items.js':'application/javascript; charset=utf-8','onboarding.js':'application/javascript; charset=utf-8','csp_style_shim.js':'application/javascript; charset=utf-8','qi_extras.css':'text/css; charset=utf-8','academic_year.js':'application/javascript; charset=utf-8','qi-logo.svg':'image/svg+xml; charset=utf-8','model_data.js':'application/javascript; charset=utf-8','icon.svg':'image/svg+xml','manifest.webmanifest':'application/manifest+json'}
             name=path[len('/static/'):]
             if method!='GET' or name not in allowed:raise HTTPError(404,'Arquivo não encontrado.')
             return self.reply(start,200,(BASE/'static'/name).read_bytes(),allowed[name])
@@ -1126,6 +1171,16 @@ class App:
                 self.db.execute(c,'DELETE FROM hmay_sessions WHERE user_id=? AND token_hash<>?',(user['id'],user['token_hash']));self.event(c,user,user['id'],'change_password')
                 return self.reply(start,200,dict(ok=True))
             query=parse_qs(e.get('QUERY_STRING',''));target=query.get('user',[user['id']])[0]
+            if path=='/api/me/login':
+                if method!='POST':raise HTTPError(405,'Use POST.')
+                return self.reply(start,200,change_own_login(self,c,user,data))
+            if path in ('/api/accounts/student-update','/api/accounts/student-password','/api/accounts/student-classes'):
+                if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Edição de alunos reservada à coordenação e ao Master.')
+                if method!='POST':raise HTTPError(405,'Use POST.')
+                if path=='/api/accounts/student-update':return self.reply(start,200,update_student(self,c,user,data))
+                if path=='/api/accounts/student-password':return self.reply(start,200,new_student_password(self,c,user,data))
+                student=_managed_student(self,c,user,str(data.get('id') or ''))
+                return self.reply(start,200,dict(ok=True,turmas=set_student_classes(self,c,user,student['id'],data.get('classIds'))))
             if path.startswith('/api/provisional'):
                 return PROVISIONAL.handle(self,c,user,path,method,data,query,start,HTTPError)
             if path.startswith('/api/enem-items/'):
@@ -1185,7 +1240,7 @@ class App:
                     raise HTTPError(403, str(exc))
                 processed = len(selected_students)
                 next_offset = min(len(all_students), offset + processed)
-                result['historyYear']=_academic_year_active(self,c,user['id'])-1
+                result['historyYear']=SCHOOL_YEAR.current_year(self,c)-1
                 result['batch'] = {
                     'offset': offset, 'processed': processed,
                     'nextOffset': next_offset, 'total': len(all_students),
@@ -1213,19 +1268,19 @@ class App:
                 target_id=str(data.get('user') or '')
                 result=academic_year_switch(self,c,user,target_id,data.get('year'),HTTPError)
                 return self.reply(start,200,result)
-            if path in ('/api/academic-year/self','/api/academic-year/all'):
+            if path=='/api/academic-year/self':
                 if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Somente o Master e a coordenação podem trocar o ano letivo.')
-                if method!='POST':raise HTTPError(405,'Use POST para ativar o ano.')
-                if path=='/api/academic-year/self':
-                    return self.reply(start,200,academic_year_set_self(self,c,user,data.get('year')))
-                return self.reply(start,200,academic_year_activate_all(self,c,user,data.get('year'),data.get('offset'),HTTPError))
+                if method!='POST':raise HTTPError(405,'Use POST para consultar o ano.')
+                return self.reply(start,200,academic_year_set_self(self,c,user,data.get('year')))
+            if path.startswith('/api/school-year'):
+                return self.reply(start,200,school_year_route(self,c,user,path,method,data))
             if path=='/api/academic-year/comparison':
                 if method!='GET':raise HTTPError(405,'Use consulta GET.')
                 target_id=query.get('user',[user['id']])[0]
                 return self.reply(start,200,academic_year_comparison(self,c,user,target_id,HTTPError))
             if path in ('/api/history/candidates','/api/history/search','/api/history/link','/api/history/link-profile'):
                 if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Acesso reservado à gestão.')
-                year=_academic_year_active(self,c,user['id'])-1
+                year=SCHOOL_YEAR.current_year(self,c)-1
                 if path=='/api/history/candidates' and method=='GET':
                     return self.reply(start,200,dict(year=year,accounts=HISTORY.candidates(self,c,query.get('name',[''])[0].strip(),year)))
                 target_id=data.get('target') if method=='POST' else query.get('target',[''])[0]
@@ -1255,7 +1310,7 @@ class App:
                 if user['role']!='coordenador':
                     raise HTTPError(403,'Cadastro reservado ao coordenador. O Master utiliza o Painel Master.')
                 if method!='POST':raise HTTPError(405,'Use o formulário Cadastrar aluno.')
-                if set(data)-{'username','name','password','role','historySource','historyYear'} or data.get('role','aluno')!='aluno':
+                if set(data)-{'username','name','password','role','historySource','historyYear','classIds'} or data.get('role','aluno')!='aluno':
                     raise HTTPError(403,'O coordenador pode criar somente contas de Aluno. Não pode alterar acessos existentes.')
                 if not isinstance(data.get('username'),str) or not isinstance(data.get('name'),str):
                     raise ValueError('Informe o nome e o login do aluno.')
@@ -1275,9 +1330,10 @@ class App:
                 profile=P.default_profile(name,target_id)
                 self.db.execute(c,'INSERT INTO hmay_state(user_id,profile,version,updated_at) VALUES (?,?,?,?)',(target_id,encode(profile),1,stamp))
                 set_student_creation_year(self,c,user['id'],target_id)
-                HISTORY.link_on_creation(self,c,user,target_id,name,data,_academic_year_active(self,c,user['id']))
+                HISTORY.link_on_creation(self,c,user,target_id,name,data,SCHOOL_YEAR.current_year(self,c))
                 self.event(c,user,target_id,'account_created_by_coordinator');PROVISIONAL.start(self,c,target_id,user['id'])
-                return self.reply(start,200,dict(ok=True,id=target_id,username=login,role='aluno',must_change=True))
+                turmas=set_student_classes(self,c,user,target_id,data.get('classIds') or [])
+                return self.reply(start,200,dict(ok=True,id=target_id,username=login,role='aluno',must_change=True,turmas=turmas))
             if path=='/api/accounts/delete':
                 if user['role']!='master':raise HTTPError(403,'Área exclusiva do Master.')
                 if method!='POST':raise HTTPError(405,'Use POST.')
@@ -1312,8 +1368,8 @@ class App:
                 if method!='POST':raise HTTPError(405,'Use POST para matricular o aluno.')
                 target_id=str(data.get('id') or '')
                 if target_id==user['id']:raise HTTPError(400,'Selecione uma conta de aluno.')
-                year=_academic_year_active(self,c,user['id'])
-                if data.get('year')!=year:raise HTTPError(409,'O ano letivo mudou. Atualize o painel.')
+                year=SCHOOL_YEAR.current_year(self,c)
+                if data.get('year')!=year:raise HTTPError(409,'A matrícula é feita no ano letivo vigente ('+str(year)+'). Volte ao ano vigente e atualize o painel.')
                 return self.reply(start,200,academic_year_open(self,c,user,target_id,year,HTTPError,registration=True))
             if path=='/api/accounts':
                 if user['role']=='coordenador' and method=='GET':
@@ -1329,7 +1385,7 @@ class App:
                 if user['role']!='master':raise HTTPError(403,'Área exclusiva do Master.')
                 if method=='GET':
                     return self.reply(start,200,master_accounts(self,c,user))
-                login=username(data.get('username',''));name=str(data.get('name','')).strip()
+                login=username(data.get('username',''));name=' '.join(str(data.get('name','')).split())
                 if not 1<=len(name)<=150:raise ValueError('Nome precisa ter de 1 a 150 caracteres.')
                 target_id=data.get('id');password=data.get('password','')
                 role=data.get('role')
@@ -1337,7 +1393,10 @@ class App:
                 if target_id:
                     old=self.db.execute(c,"SELECT * FROM hmay_users WHERE id=? AND role<>'deleted'"+('' if self.db.local_path else ' FOR UPDATE'),(target_id,)).fetchone()
                     if not old:raise HTTPError(404,'Conta não encontrada.')
-                    if login!=old['username']:raise ValueError('O login de uma conta existente não pode ser alterado.')
+                    if login!=old['username']:
+                        if old['username']==self.owner:raise ValueError('O login do Master proprietário é fixo.')
+                        login_available(self,c,login,target_id)
+                        self.db.execute(c,'UPDATE hmay_users SET username=? WHERE id=?',(login,target_id))
                     active=bool(data.get('active',True))
                     role=role or old['role']
                     if old['username']==self.owner and role!='master':raise ValueError('arcmb permanece Master.')
@@ -1357,7 +1416,8 @@ class App:
                     target_id=self.db.create_user(c,login,name,valid_password(password),role or 'user')
                     if role in (None,'user','aluno'):
                         set_student_creation_year(self,c,user['id'],target_id)
-                        HISTORY.link_on_creation(self,c,user,target_id,name,data,_academic_year_active(self,c,user['id']))
+                        HISTORY.link_on_creation(self,c,user,target_id,name,data,SCHOOL_YEAR.current_year(self,c))
+                        if data.get('classIds'):set_student_classes(self,c,user,target_id,data.get('classIds'))
                     self.event(c,user,target_id,'account_created')
                     PROVISIONAL.start_if_student(self,c,target_id,user['id'])
                 return self.reply(start,200,dict(ok=True,id=target_id))

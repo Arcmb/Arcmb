@@ -30,8 +30,9 @@ def main():
     html = (ROOT / 'static' / 'app.html').read_text(encoding='utf-8')
     require('/static/provisional_renewal.js?v=' in html, 'Renewal script tag missing.')
     import provisional_access as PA
-    require(PA.VALIDITY_SECONDS == 7 * 86400, 'Validity must be 7 days.')
-    print('MEUCRONOGRAMA_V3717_PROVISIONAL_EXPIRY_CHECK_OK: 7-day provisional password hooks present.', flush=True)
+    require(PA.VALIDITY_SECONDS == 10 * 86400, 'Default validity must be 10 days (v3.20.0).')
+    require('school_year.provisional_days' in Path(PA.__file__).read_text(encoding='utf-8'), 'Validity must follow the management setting.')
+    print('MEUCRONOGRAMA_V3717_PROVISIONAL_EXPIRY_CHECK_OK: configurable provisional password hooks present.', flush=True)
 
 
 if __name__ == '__main__':

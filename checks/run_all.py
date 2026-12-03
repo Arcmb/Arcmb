@@ -30,7 +30,7 @@ ORDER = [
     'verify_hotfix_v3712_class_analytics', 'verify_hotfix_v3713_sort', 'verify_provisional_expiry', 'verify_motor_v3718',
     'verify_student_view_v2', 'verify_motor_profiles', 'verify_school_reports', 'verify_disciplines_catalog', 'verify_enem_items', 'verify_onboarding', 'verify_csp_styles', 'verify_exam_delete', 'verify_exam_detail', 'verify_import_fixes',
     'verify_site_version', 'verify_release', 'verify_adaptive', 'verify_selective', 'verify_workbook',
-    'verify_coordinator', 'verify_model_data',
+    'verify_coordinator', 'verify_model_data', 'verify_school_year',
 ]
 
 

@@ -5,18 +5,30 @@ def schema(app,c):
         source_id TEXT NOT NULL REFERENCES hmay_users(id), result_id TEXT NOT NULL,
         PRIMARY KEY(target_id,year,source_id,result_id))''')
 
+def _name_key(value):
+    """Nome sem acentos, maiúsculas nem espaços extras (ANGELO = Ângelo)."""
+    import re, unicodedata
+    text=unicodedata.normalize('NFKD',str(value or ''))
+    text=''.join(ch for ch in text if not unicodedata.combining(ch))
+    return ' '.join(re.sub(r'[^A-Za-z0-9]+',' ',text).lower().split())
+
 def candidates(app,c,name,year):
-    rows=app.db.execute(c,'''SELECT u.id,u.name,u.username,u.role,
-        (SELECT COUNT(*) FROM hmay_performance p WHERE p.user_id=u.id
-         AND p.applied_on LIKE ?) AS results
+    """Cadastros do ano anterior com o mesmo nome. v3.20.0: compara sem acentos e maiúsculas."""
+    key=_name_key(name)
+    if not key:return []
+    rows=app.db.execute(c,'''SELECT u.id,u.name,u.username,u.role
         FROM hmay_users u LEFT JOIN hmay_academic_year y ON y.user_id=u.id
-        WHERE u.name=? AND u.role IN ('user','aluno','deleted') AND
+        WHERE u.role IN ('user','aluno','deleted') AND
         (COALESCE(y.active_year,CAST(substr(u.created_at,1,4) AS INTEGER))=?
         OR EXISTS(SELECT 1 FROM hmay_academic_cycles cy WHERE cy.user_id=u.id AND cy.academic_year=?)
         OR EXISTS(SELECT 1 FROM hmay_performance p WHERE p.user_id=u.id AND p.applied_on LIKE ?))
-        ORDER BY u.username''',(f'{year}-%',name,year,year,f'{year}-%')).fetchall()
-    return [{'id':r['id'],'name':r['name'],'reference':r['id'][:8] if r['role']=='deleted' else r['username'],
-             'results':r['results']} for r in rows]
+        ORDER BY u.username''',(year,year,f'{year}-%')).fetchall()
+    found=[]
+    for r in rows:
+        if _name_key(r['name'])!=key:continue
+        count=app.db.execute(c,'SELECT COUNT(*) AS n FROM hmay_performance WHERE user_id=? AND applied_on LIKE ?',(r['id'],f'{year}-%')).fetchone()['n']
+        found.append({'id':r['id'],'name':r['name'],'reference':r['id'][:8] if r['role']=='deleted' else r['username'],'results':count})
+    return found
 
 def search(app,c,term,year,target):
     term=term.strip()
@@ -57,6 +69,8 @@ def linked_accounts(app,c,target,year):
 def link(app,c,user,target,year,source,result=''):
     if source==target:raise ValueError('Este resultado já pertence ao aluno.')
     schema(app,c)
+    # v3.20.0: o vínculo do cadastro inteiro já leva todos os resultados; não repete simulado avulso.
+    if result and app.db.execute(c,"SELECT 1 FROM hmay_history_links WHERE target_id=? AND year=? AND source_id=? AND result_id=''",(target,year,source)).fetchone():return
     changed=app.db.execute(c,'''INSERT INTO hmay_history_links(target_id,year,source_id,result_id)
         VALUES (?,?,?,?) ON CONFLICT DO NOTHING''',(target,year,source,result)).rowcount
     if changed:app.event(c,user,target,'history_link_'+str(year)+'_'+source+'_'+result)
