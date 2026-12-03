@@ -3525,10 +3525,10 @@ def _qi_tri_template_workbook():
     help_headers = ['Campo', 'Orientação']
     help_rows = [
         ['NOME', 'Obrigatório. Deve corresponder ao nome usado no resultado já importado.'],
-        ['LOGIN', 'Opcional. Serve apenas como apoio; o vínculo principal continua pelo nome.'],
+        ['LOGIN', 'Opcional. Diferencia alunos com o mesmo nome; o vínculo principal continua pelo nome.'],
         ['NOME DO SIMULADO', 'Informe o mesmo nome da avaliação já importada.'],
         ['DATA DE APLICAÇÃO', 'Use dd/mm/aaaa ou aaaa-mm-dd.'],
-        ['TURMA', 'Use o nome oficial cadastrado no Painel de bordo ou um alias autorizado.'],
+        ['TURMA', 'Opcional. Não é usada para vincular as notas e pode ficar vazia.'],
         ['RANKING', 'Posição do aluno no simulado, quando disponível.'],
         ['NOTA TRI GERAL', 'Nota oficial geral.'],
         ['TRI POR ÁREA', 'Linguagens, Humanas, Natureza e Matemática. Deixe vazio quando a área não foi aplicada.'],
@@ -4724,10 +4724,10 @@ def _qi_tri_template_workbook():
     help_headers = ['Campo', 'Orientação']
     help_rows = [
         ['NOME', 'Obrigatório. Deve corresponder ao nome usado no resultado já importado.'],
-        ['LOGIN', 'Opcional. Serve apenas como apoio; o vínculo principal continua pelo nome.'],
+        ['LOGIN', 'Opcional. Diferencia alunos com o mesmo nome; o vínculo principal continua pelo nome.'],
         ['NOME DO SIMULADO', 'Informe o mesmo nome da avaliação já importada.'],
         ['DATA DE APLICAÇÃO', 'Use dd/mm/aaaa ou aaaa-mm-dd.'],
-        ['TURMA', 'Use o nome oficial cadastrado no Painel de bordo ou um alias autorizado.'],
+        ['TURMA', 'Opcional. Não é usada para vincular as notas e pode ficar vazia.'],
         ['RANKING', 'Posição do aluno no simulado, quando disponível.'],
         ['NOTA TRI GERAL', 'Nota oficial geral.'],
         ['TRI POR ÁREA', 'Linguagens, Humanas, Natureza e Matemática. Deixe vazio quando a área não foi aplicada.'],
@@ -5397,6 +5397,7 @@ def _v317_tri_parse(data):
             scores['tri']=round(sum(scores[key] for key in ('lc','ch','cn','mt','redaction'))/5,3)
         records.append({
             'name':name,'nameKey':F.norm(name),'group':F.text(value('group'),150),
+            'login':F.text(value('login'),100).lower(),
             'activity':F.text(value('activity'),200),'date':_tri_iso_date(value('date')),
             'language':F.text(value('language'),40),'scores':scores,'line':source_index,
         })
@@ -5414,6 +5415,11 @@ def _tri_parse_ranking(data):
     return parsed
 
 def _v317_tri_class_issues(app,c,parsed):
+    # v3.23.0: as notas TRI vão para os resultados já importados e a turma não é gravada aqui.
+    # A coluna TURMA é opcional e não bloqueia a importação (vazia, ausente ou com outro nome).
+    return []
+
+def _v317_tri_class_issues_before_v323(app,c,parsed):
     lookup=_v36_class_lookup(app,c)
     names=[row['name'] for row in _v36_class_rows(app,c,True)]
     col=parsed['_columnIndex'].get('group')
@@ -5488,6 +5494,71 @@ def _tri_preview(app,c,data):
     }
     public={k:v for k,v in parsed.items() if not k.startswith('_')}
     return public,match,preview
+
+# === TRI: VÍNCULO PELO NOME V3.23.0 ===
+# O aluno é achado pelo nome (sem acentos, maiúsculas e espaços extras). Se não houver nome igual,
+# vale o LOGIN da planilha; depois o nome sem "da/de/do/dos/das/e"; por fim o primeiro + último
+# nome. Os critérios aproximados só valem quando apontam um único aluno do simulado e uma única
+# linha da planilha. Nada disso depende da turma.
+_TRI_ALIASES['login']={'login','login opcional','usuario','login do aluno'}
+_V323_PARTICLES={'da','de','do','das','dos','e','d'}
+
+def _v323_loose(key):
+    return ' '.join(w for w in str(key or '').split() if w not in _V323_PARTICLES)
+
+def _v323_first_last(key):
+    words=_v323_loose(key).split()
+    return f'{words[0]} {words[-1]}' if len(words)>=2 else ''
+
+def _tri_match(app,c,parsed,activity_key,applied_on):
+    targets=_tri_target_results(app,c,activity_key,applied_on)
+    if not targets:
+        raise ValueError('O simulado selecionado não possui resultados de alunos.')
+    index={'name':{},'login':{},'loose':{},'fl':{}}
+    for row in targets:
+        key=F.norm(row['student_name'])
+        for kind,value in (('name',key),('login',str(row.get('student_login') or '').lower()),
+                           ('loose',_v323_loose(key)),('fl',_v323_first_last(key))):
+            if value:
+                index[kind].setdefault(value,[]).append(row)
+    source_groups={}
+    for record in parsed['records']:
+        source_groups.setdefault(record['nameKey'],[]).append(record)
+    source_loose={};source_fl={}
+    for key in source_groups:
+        source_loose[_v323_loose(key)]=source_loose.get(_v323_loose(key),0)+1
+        source_fl[_v323_first_last(key)]=source_fl.get(_v323_first_last(key),0)+1
+    matched=[];unmatched=[];conflicts=[];used={}
+    for name_key,records in source_groups.items():
+        logins={r.get('login') for r in records if r.get('login')}
+        candidates=index['name'].get(name_key,[])
+        if len(candidates)>1 and logins:
+            narrowed=[t for t in candidates if str(t.get('student_login') or '').lower() in logins]
+            candidates=narrowed or candidates
+        if not candidates and len(logins)==1:
+            candidates=index['login'].get(next(iter(logins)),[])
+        loose=_v323_loose(name_key)
+        if not candidates and loose and source_loose.get(loose)==1 and len(index['loose'].get(loose,[]))==1:
+            candidates=index['loose'][loose]
+        first_last=_v323_first_last(name_key)
+        if not candidates and first_last and source_fl.get(first_last)==1 and len(index['fl'].get(first_last,[]))==1:
+            candidates=index['fl'][first_last]
+        if not candidates:
+            unmatched.append(records[0]['name']);continue
+        if len(candidates)!=1:
+            conflicts.append({'name':records[0]['name'],'reason':'Existem contas com esse nome no simulado. Informe o LOGIN na planilha para diferenciar.'});continue
+        target=candidates[0]
+        if target['id'] in used:
+            conflicts.append({'name':records[0]['name'],'reason':f'Esta linha e "{used[target["id"]]}" apontam para o mesmo aluno ({target["student_name"]}).'});continue
+        chosen,reason=_tri_choose_record(records,target['activity'],applied_on)
+        if not chosen:
+            conflicts.append({'name':records[0]['name'],'reason':reason});continue
+        used[target['id']]=records[0]['name']
+        matched.append({'target':target,'source':chosen})
+    return {
+        'targets':targets,'matched':matched,'unmatched':unmatched,'conflicts':conflicts,
+        'withoutScore':[row['student_name'] for row in targets if row['id'] not in used],
+    }
 
 # O modelo oficial de TRI (gerado pelo próprio site) usa "NOTA TRI GERAL" e "NOTA DA REDAÇÃO";
 # esses nomes não eram reconhecidos: a nota geral era recalculada e a de redação vinha da soma C1–C5.

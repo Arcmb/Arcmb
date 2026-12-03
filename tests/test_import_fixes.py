@@ -147,11 +147,10 @@ class ImportFixesTests(unittest.TestCase):
         self.assertEqual(by[(3, 'NOTA DA REDAÇÃO')]['options'], ['800'])
         self.assertEqual(by[(3, 'NOTA DA REDAÇÃO')]['suggest'], '800')       # palpite: a soma C1–C5
         self.assertNotIn('suggest', by[(2, 'C1')])
-        zeta = [i for i in issues if i['kind'] == 'replace'][0]
-        self.assertEqual((zeta['value'], zeta['options']), ('Turma Zeta', ['T1']))
+        # v3.23.0: a turma não é usada nas notas TRI; turma não cadastrada não vira pendência.
+        self.assertFalse([i for i in issues if i['kind'] == 'replace'])
         data['fixes'] = [{'sheet': 'TRI e Redação', 'line': 2, 'col': by[(2, 'C1')]['col'], 'value': '160'},
-                         {'sheet': 'TRI e Redação', 'line': 3, 'col': by[(3, 'NOTA DA REDAÇÃO')]['col'], 'value': '800'},
-                         {'sheet': 'TRI e Redação', 'col': zeta['col'], 'from': 'Turma Zeta', 'to': 'T1'}]
+                         {'sheet': 'TRI e Redação', 'line': 3, 'col': by[(3, 'NOTA DA REDAÇÃO')]['col'], 'value': '800'}]
         r = self.post('/api/model-data/tri-preview', data)
         self.assertEqual(r['status'], 200, r['data'])
         self.assertEqual((r['data']['matched'], r['data']['unmatched']), (2, 1))
