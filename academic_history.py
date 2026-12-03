@@ -83,7 +83,9 @@ def link(app,c,user,target,year,source,result=''):
 
 def link_on_creation(app,c,user,target,name,data,active):
     source=data.get('historySource')
-    if not source:return
+    if not source:
+        # v3.24.0: sem escolha manual, liga sozinho quando há um único cadastro do ano anterior.
+        return auto_link(app,c,user,target,name,active)
     year=active-1
     if data.get('historyYear')!=year or source not in {r['id'] for r in candidates(app,c,name,year)}:
         raise ValueError('O cadastro ou o ano letivo mudou. Confira o vínculo novamente.')
@@ -97,3 +99,59 @@ def linked_results(app,c,target,year):
          AND h.source_id=p.user_id AND (h.result_id='' OR h.result_id=p.id))
         ORDER BY p.applied_on,p.activity,p.id''',(str(year)+'-%',target,year)).fetchall()
     return [dict(row) for row in rows]
+
+
+# === VÍNCULO AUTOMÁTICO COM O ANO ANTERIOR V3.24.0 ===
+# Um aluno do ano vigente recebe os resultados do ano anterior quando existe exatamente um
+# cadastro daquele ano com o mesmo nome (sem acentos e maiúsculas) e com resultados. Contas
+# matriculadas no ano vigente nunca servem de origem (seriam outro aluno com o mesmo nome).
+# Com dois ou mais cadastros possíveis, nada é ligado: a gestão escolhe no vínculo manual.
+
+def _previous_accounts(app,c,year,current):
+    """name_key -> [{id,name,username,results}] dos cadastros com resultados em `year`."""
+    SY.schema(app,c)
+    rows=app.db.execute(c,"""SELECT u.id,u.name,u.username,u.role,COUNT(p.id) AS results
+        FROM hmay_users u JOIN hmay_performance p ON p.user_id=u.id AND """+_YK_P+""" LIKE ?
+        WHERE u.role IN ('user','aluno','deleted') GROUP BY u.id,u.name,u.username,u.role""",(f'{year}-%',)).fetchall()
+    enrolled=SY.enrolled_years(app,c)
+    found={}
+    for r in rows:
+        if current in enrolled.get(r['id'],()) and r['role']!='deleted':
+            continue
+        found.setdefault(_name_key(r['name']),[]).append({'id':r['id'],'name':r['name'],'username':r['username'],
+                                                          'results':int(r['results'])})
+    return found
+
+def _linked_targets(app,c,year):
+    schema(app,c)
+    return {r['target_id'] for r in app.db.execute(c,'SELECT DISTINCT target_id FROM hmay_history_links WHERE year=?',(year,)).fetchall()}
+
+def auto_link(app,c,user,target,name,active):
+    """Liga o aluno ao único cadastro do ano anterior com o mesmo nome. Devolve o cadastro ligado ou None."""
+    schema(app,c)
+    year=int(active)-1
+    options=[x for x in _previous_accounts(app,c,year,int(active)).get(_name_key(name),[]) if x['id']!=target]
+    if len(options)!=1:
+        return None
+    link(app,c,user,target,year,options[0]['id'],'')
+    return options[0]
+
+def auto_link_all(app,c,user):
+    """Vincula de uma vez os alunos do ano vigente que ainda não têm vínculo com o ano anterior."""
+    schema(app,c)
+    current=SY.current_year(app,c);year=current-1
+    previous=_previous_accounts(app,c,year,current)
+    already=_linked_targets(app,c,year)
+    linked=[];ambiguous=[];without=0;kept=0
+    for target,(name,login) in sorted(SY.students_in_year(app,c,current).items(),key=lambda x:_name_key(x[1][0])):
+        if target in already:
+            kept+=1;continue
+        options=[x for x in previous.get(_name_key(name),[]) if x['id']!=target]
+        if len(options)==1:
+            link(app,c,user,target,year,options[0]['id'],'')
+            linked.append({'id':target,'name':name,'username':login,'source':options[0]['username'],'results':options[0]['results']})
+        elif options:
+            ambiguous.append({'id':target,'name':name,'username':login,'options':[x['username'] for x in options]})
+        else:
+            without+=1
+    return {'year':year,'linked':linked,'ambiguous':ambiguous,'alreadyLinked':kept,'withoutPrevious':without}

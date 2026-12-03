@@ -16,6 +16,33 @@
   try{schoolYear=await api('/api/school-year');}
   catch(e){schoolYear={error:e.message||'Não foi possível carregar o ano letivo.'};}
   finally{schoolYearLoading=false;render();}
+  if(!autoLink&&!autoLinkBusy&&schoolYear&&!schoolYear.error)runAutoLink();
+ }
+
+ // --- v3.24.0: vínculo automático com os resultados do ano anterior ---
+ // Ao abrir a Visão geral, os alunos do ano vigente sem vínculo recebem os resultados do único
+ // cadastro do ano anterior com o mesmo nome. Nomes repetidos ficam para o vínculo manual.
+ let autoLink=null,autoLinkBusy=false;
+ async function runAutoLink(){
+  autoLinkBusy=true;
+  try{autoLink=await api('/api/school-year/link-previous',{});}
+  catch(e){autoLink={error:e.message||'Não foi possível vincular os resultados.'};}
+  finally{autoLinkBusy=false;if(view==='home')render();}
+ }
+ function autoLinkBlock(d){
+  const year=Number(d.current)-1;
+  if(autoLinkBusy||!autoLink)return '<div><h3>Resultados de '+year+'</h3><p>Vinculando os resultados de '+year+'…</p></div>';
+  const r=autoLink;
+  if(r.error)return '<div><h3>Resultados de '+year+'</h3><div class="notice warning">'+esc(r.error)+'</div>'+button('Vincular de novo','school-year-autolink','secondary')+'</div>';
+  const now=(r.linked||[]).length,amb=r.ambiguous||[];
+  const names=(r.linked||[]).slice(0,8).map(x=>esc(x.name)).join(', ')+(now>8?' e mais '+(now-8):'');
+  const ambList=amb.slice(0,10).map(x=>'<li><strong>'+esc(x.name)+'</strong>: '+x.options.map(esc).join(', ')+'</li>').join('');
+  return '<div><h3>Resultados de '+r.year+'</h3><p>'+(now?'<strong>'+now+' aluno(s) vinculado(s) agora</strong>: '+names+'. ':'')+
+   '<strong>'+(r.alreadyLinked+now)+'</strong> aluno(s) de '+d.current+' com os resultados de '+r.year+' vinculados. '+
+   r.withoutPrevious+' sem cadastro em '+r.year+'.</p>'+
+   (amb.length?'<div class="notice warning"><strong>'+amb.length+' aluno(s) com mais de um cadastro de mesmo nome em '+r.year+'.</strong> Escolha o cadastro certo no vínculo do aluno:<ul>'+ambList+'</ul></div>':'')+
+   '<p class="micro">Novos cadastros já entram vinculados quando há um único cadastro de '+r.year+' com o mesmo nome.</p>'+
+   button('Vincular de novo','school-year-autolink','secondary')+'</div>';
  }
 
  // --- Visão geral: cartão do ano letivo ---
@@ -44,6 +71,7 @@
    '<div class="school-year-grid">'+
    '<div><h3>Consultar ano</h3><div class="academic-year-control"><label>Ano em exibição<select id="school-year-view">'+years+'</select></label>'+button('Ver este ano','school-year-view','secondary')+'</div><p class="micro">Muda só o que você vê. Nada muda para os alunos.</p></div>'+
    '<div><h3>Ano letivo novo</h3>'+newYearBlock(d)+'</div>'+
+   autoLinkBlock(d)+
    '<div><h3>Senha provisória</h3><div class="academic-year-control"><label>Validade (dias)<input id="school-year-days" type="number" min="1" max="60" value="'+esc(d.provisionalDays)+'"></label>'+button('Salvar validade','school-year-days','secondary')+'</div><p class="micro">Vale para as senhas provisórias criadas a partir de agora. Senha padrão dos alunos cadastrados pela importação: <strong>'+esc(d.defaultPassword)+'</strong>.</p></div>'+
    '</div></section>';
  }
@@ -124,6 +152,7 @@
   await api('/api/school-year/cancel',{id:el.dataset.id});
   await loadSchoolYear(true);toast('Solicitação cancelada.');
  };
+ acts['school-year-autolink']=async()=>{await runAutoLink();toast('Vínculos com o ano anterior conferidos.');};
  acts['school-year-days']=async()=>{
   const days=Number(document.getElementById('school-year-days')?.value||0);
   if(!Number.isInteger(days)||days<1||days>60)throw new Error('A validade deve ficar entre 1 e 60 dias.');

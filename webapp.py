@@ -697,9 +697,11 @@ def simple_create_student_accounts(app, c, user, students, provisional_password)
                 _student_class_set(app, c, target_id, item['classId'], item['turma'], True)
                 app.event(c, user, target_id, 'student_class_enrolled')
             created_ids[item['login']] = target_id
+            # v3.24.0: um único cadastro do ano anterior com o mesmo nome é ligado na hora.
+            auto = HISTORY.auto_link(app, c, user, target_id, item['name'], year)
             created.append({'name': item['name'], 'username': item['login'], 'matricula': item['matricula'], 'id': target_id,
-                            'turma': item.get('turma', ''),
-                            'historyCandidates': HISTORY.candidates(app, c, item['name'], year - 1)})
+                            'turma': item.get('turma', ''), 'linkedPrevious': auto['username'] if auto else None,
+                            'historyCandidates': [] if auto else HISTORY.candidates(app, c, item['name'], year - 1)})
             count += 1
         elif status == 'link':
             target_id = item.get('id') or created_ids.get(item['login'])
@@ -923,6 +925,7 @@ def school_year_route(app,c,user,path,method,data):
     if path=='/api/school-year/confirm':return SCHOOL_YEAR.confirm_new_year(app,c,user,data.get('id'))
     if path=='/api/school-year/cancel':return SCHOOL_YEAR.cancel_new_year(app,c,user,data.get('id'))
     if path=='/api/school-year/provisional-days':return SCHOOL_YEAR.set_provisional_days(app,c,user,data.get('days'))
+    if path=='/api/school-year/link-previous':return HISTORY.auto_link_all(app,c,user)
     raise ValueError('Ação de ano letivo desconhecida.')
 
 def login_available(app,c,login,except_id=None):
@@ -1040,6 +1043,44 @@ def assign_missing_classes(app,c,user,data):
     if not saved:raise ValueError('Escolha a turma de pelo menos um aluno.')
     return {'ok':True,'saved':saved,'results':results,**students_without_class(app,c,user)}
 
+# === MEU CRONOGRAMA: INATIVAR, REATIVAR E EXCLUIR ALUNO V3.25.0 ===
+# Coordenação e Master. Inativar bloqueia o acesso e tira o aluno das listas e contagens, mas
+# mantém cadastro, rotina e resultados (dá para reativar). Excluir é definitivo para o acesso:
+# o login é liberado e a conta some das listas; os resultados ficam guardados no histórico.
+def _student_for_status(app,c,user,target_id):
+    if user.get('role') not in ('master','coordenador'):raise PermissionError('Ação reservada à coordenação e ao Master.')
+    lock='' if app.db.local_path else ' FOR UPDATE'
+    row=app.db.execute(c,"SELECT id,username,name,role,active FROM hmay_users WHERE id=? AND role IN ('user','aluno')"+lock,(str(target_id or ''),)).fetchone()
+    if not row:raise ValueError('Selecione uma conta de aluno.')
+    return row
+
+def set_student_active(app,c,user,data):
+    row=_student_for_status(app,c,user,data.get('id'))
+    active=data.get('active')
+    if type(active) is not bool:raise ValueError('Informe se o aluno fica ativo ou inativo.')
+    if bool(row['active'])==active:return {'ok':True,'id':row['id'],'active':active,'name':row['name']}
+    app.db.execute(c,'UPDATE hmay_users SET active=? WHERE id=?',(1 if active else 0,row['id']))
+    if not active:app.db.execute(c,'DELETE FROM hmay_sessions WHERE user_id=?',(row['id'],))
+    app.event(c,user,row['id'],'student_reactivated' if active else 'student_deactivated')
+    return {'ok':True,'id':row['id'],'active':active,'name':row['name']}
+
+def delete_student(app,c,user,data):
+    row=_student_for_status(app,c,user,data.get('id'))
+    if str(data.get('username') or '').strip().lower()!=str(row['username']).lower():
+        raise ValueError('Digite o login '+row['username']+' para confirmar a exclusão.')
+    app.db.execute(c,"UPDATE hmay_users SET role='deleted',active=0,password='!',must_change=0,username=? WHERE id=?",('deleted:'+row['id'],row['id']))
+    app.db.execute(c,'DELETE FROM hmay_sessions WHERE user_id=?',(row['id'],))
+    student_classes_schema(app,c)
+    app.db.execute(c,'UPDATE hmay_student_classes SET active=0,updated_at=?,canceled_at=? WHERE user_id=? AND active=1',
+                   (P.now().isoformat(),P.now().isoformat(),row['id']))
+    app.event(c,user,row['id'],'student_deleted')
+    return {'ok':True,'id':row['id'],'name':row['name']}
+
+def inactive_students(app,c,user):
+    if user.get('role') not in ('master','coordenador'):raise PermissionError('Área reservada à coordenação e ao Master.')
+    rows=app.db.execute(c,"SELECT id,username,name FROM hmay_users WHERE role IN ('user','aluno') AND active=0 ORDER BY name,username").fetchall()
+    return {'students':[{'id':r['id'],'username':r['username'],'name':r['name']} for r in rows]}
+
 def new_student_password(app,c,user,data):
     """Gera outra senha provisória; a anterior deixa de valer e as sessões do aluno são encerradas."""
     row=_managed_student(app,c,user,str(data.get('id') or ''))
@@ -1145,7 +1186,7 @@ class App:
         path=e.get('PATH_INFO','/');method=e.get('REQUEST_METHOD','GET').upper()
         if method not in ('GET','POST'):raise HTTPError(405,'Método não permitido.')
         if path.startswith('/static/'):
-            allowed={'app.js':'application/javascript; charset=utf-8','import_fixes.js':'application/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','login.js':'application/javascript; charset=utf-8','performance.js':'application/javascript; charset=utf-8','adaptive.js':'application/javascript; charset=utf-8','selective.js':'application/javascript; charset=utf-8','import_wizard.js':'application/javascript; charset=utf-8','area_tabs.js':'application/javascript; charset=utf-8','coordinator_accounts.js':'application/javascript; charset=utf-8','routine_entries.js':'application/javascript; charset=utf-8','two_tab.js':'application/javascript; charset=utf-8','result_export.js':'application/javascript; charset=utf-8','result_import.js':'application/javascript; charset=utf-8','bulk_accounts_panel.js':'application/javascript; charset=utf-8','school_year.js':'application/javascript; charset=utf-8','missing_classes.js':'application/javascript; charset=utf-8','simple_accounts_panel.js':'application/javascript; charset=utf-8','return_to_owner.js':'application/javascript; charset=utf-8','student_summary.js':'application/javascript; charset=utf-8','tri_scores.js':'application/javascript; charset=utf-8','study_schedule.js':'application/javascript; charset=utf-8','schedule_admin_refinement.js':'application/javascript; charset=utf-8','student_guidance.js':'application/javascript; charset=utf-8','review_table_page.js':'application/javascript; charset=utf-8','review_history.js':'application/javascript; charset=utf-8','review_calendar_table.js':'application/javascript; charset=utf-8','discipline_colors.js':'application/javascript; charset=utf-8','responsive_ui_refinement.js':'application/javascript; charset=utf-8','use_guide.js':'application/javascript; charset=utf-8','provisional_renewal.js':'application/javascript; charset=utf-8','student_view_v2.js':'application/javascript; charset=utf-8','motor_profiles.js':'application/javascript; charset=utf-8','school_reports.js':'application/javascript; charset=utf-8','disciplines_catalog.js':'application/javascript; charset=utf-8','enem_items.js':'application/javascript; charset=utf-8','onboarding.js':'application/javascript; charset=utf-8','csp_style_shim.js':'application/javascript; charset=utf-8','qi_extras.css':'text/css; charset=utf-8','academic_year.js':'application/javascript; charset=utf-8','qi-logo.svg':'image/svg+xml; charset=utf-8','model_data.js':'application/javascript; charset=utf-8','icon.svg':'image/svg+xml','manifest.webmanifest':'application/manifest+json'}
+            allowed={'app.js':'application/javascript; charset=utf-8','import_fixes.js':'application/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','login.js':'application/javascript; charset=utf-8','performance.js':'application/javascript; charset=utf-8','adaptive.js':'application/javascript; charset=utf-8','selective.js':'application/javascript; charset=utf-8','import_wizard.js':'application/javascript; charset=utf-8','area_tabs.js':'application/javascript; charset=utf-8','coordinator_accounts.js':'application/javascript; charset=utf-8','routine_entries.js':'application/javascript; charset=utf-8','two_tab.js':'application/javascript; charset=utf-8','result_export.js':'application/javascript; charset=utf-8','result_import.js':'application/javascript; charset=utf-8','bulk_accounts_panel.js':'application/javascript; charset=utf-8','school_year.js':'application/javascript; charset=utf-8','missing_classes.js':'application/javascript; charset=utf-8','student_status.js':'application/javascript; charset=utf-8','simple_accounts_panel.js':'application/javascript; charset=utf-8','return_to_owner.js':'application/javascript; charset=utf-8','student_summary.js':'application/javascript; charset=utf-8','tri_scores.js':'application/javascript; charset=utf-8','study_schedule.js':'application/javascript; charset=utf-8','schedule_admin_refinement.js':'application/javascript; charset=utf-8','student_guidance.js':'application/javascript; charset=utf-8','review_table_page.js':'application/javascript; charset=utf-8','review_history.js':'application/javascript; charset=utf-8','review_calendar_table.js':'application/javascript; charset=utf-8','discipline_colors.js':'application/javascript; charset=utf-8','responsive_ui_refinement.js':'application/javascript; charset=utf-8','use_guide.js':'application/javascript; charset=utf-8','provisional_renewal.js':'application/javascript; charset=utf-8','student_view_v2.js':'application/javascript; charset=utf-8','motor_profiles.js':'application/javascript; charset=utf-8','school_reports.js':'application/javascript; charset=utf-8','disciplines_catalog.js':'application/javascript; charset=utf-8','enem_items.js':'application/javascript; charset=utf-8','onboarding.js':'application/javascript; charset=utf-8','csp_style_shim.js':'application/javascript; charset=utf-8','qi_extras.css':'text/css; charset=utf-8','academic_year.js':'application/javascript; charset=utf-8','qi-logo.svg':'image/svg+xml; charset=utf-8','model_data.js':'application/javascript; charset=utf-8','icon.svg':'image/svg+xml','manifest.webmanifest':'application/manifest+json'}
             name=path[len('/static/'):]
             if method!='GET' or name not in allowed:raise HTTPError(404,'Arquivo não encontrado.')
             return self.reply(start,200,(BASE/'static'/name).read_bytes(),allowed[name])
@@ -1227,6 +1268,14 @@ class App:
             if path=='/api/me/login':
                 if method!='POST':raise HTTPError(405,'Use POST.')
                 return self.reply(start,200,change_own_login(self,c,user,data))
+            if path in ('/api/accounts/student-active','/api/accounts/student-delete','/api/accounts/inactive'):
+                if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Ação reservada à coordenação e ao Master.')
+                if path=='/api/accounts/inactive':
+                    if method!='GET':raise HTTPError(405,'Use GET.')
+                    return self.reply(start,200,inactive_students(self,c,user))
+                if method!='POST':raise HTTPError(405,'Use POST.')
+                if path=='/api/accounts/student-active':return self.reply(start,200,set_student_active(self,c,user,data))
+                return self.reply(start,200,delete_student(self,c,user,data))
             if path=='/api/accounts/without-class':
                 if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Área reservada à coordenação e ao Master.')
                 if method=='GET':return self.reply(start,200,students_without_class(self,c,user))

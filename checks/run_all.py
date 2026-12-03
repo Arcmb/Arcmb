@@ -14,7 +14,7 @@ CHECKS = Path(__file__).resolve().parent
 
 # Ordem histórica: as verificações estáticas primeiro, as de fluxo completo depois.
 ORDER = [
-    'verify_two_tab_asset', 'verify_two_tab', 'verify_result_export', 'verify_result_import', 'verify_result_school_year', 'verify_missing_classes', 'verify_tri_name_match', 'verify_student_import_rules',
+    'verify_two_tab_asset', 'verify_two_tab', 'verify_result_export', 'verify_result_import', 'verify_result_school_year', 'verify_missing_classes', 'verify_tri_name_match', 'verify_history_autolink', 'verify_student_status', 'verify_student_import_rules',
     'verify_bulk_student_accounts', 'verify_bulk_accounts_panel', 'verify_simple_student_accounts', 'verify_academic_year_scope', 'verify_student_summary', 'verify_final_interactions',
     'verify_academic_engine', 'verify_student_home_dashboard', 'verify_tri_scores', 'verify_exam_review_sync',
     'verify_qi_tri_redaction', 'verify_study_schedule', 'verify_review_history', 'verify_review_subject_labels',
