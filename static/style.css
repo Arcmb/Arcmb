@@ -388,3 +388,36 @@ small,.micro,header small,.sidebar-foot,.select-account,.stat span,.item-actions
 /* Legendas em cinza-azulado da tabela de revisões abaixo de 4,5:1. */
 .rt-panel-head p,.rt-legend,.rt-matrix td.rt-subject small,.rt-summary,.rt-matrix thead th,.rt-matrix th span,.rt-actions small{color:#4e6377}
 }
+
+/* === v3.27.0: bloco "Hoje" na Visão geral do aluno === */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.today-card{border:2px solid #ad4a58;margin-bottom:18px}
+.today-card h2{margin-bottom:6px}
+.today-steps,.today-sessions{list-style:none;margin:14px 0 4px;padding:0;display:grid;gap:10px}
+.today-step{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.today-step p{margin:2px 0 0;color:var(--muted)}
+.today-step-mark{flex:0 0 32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;background:#f4e3e6;color:#7a3340}
+.today-step.is-current{border-color:#ad4a58;background:#fff7f8}
+.today-step.is-current .today-step-mark{background:#ad4a58;color:#fff}
+.today-step.is-done .today-step-mark{background:#dcefe7;color:#1f6b4a}
+.today-step.is-done strong{text-decoration:line-through;text-decoration-color:#9aa}
+.today-session{display:grid;grid-template-columns:110px 1fr auto;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.today-session.status-done,.today-session.status-partial{background:#f6fbf8}
+.today-time{font-weight:700;font-variant-numeric:tabular-nums}
+.today-what p{margin:4px 0 0}
+.today-next{margin-top:8px}
+.today-reviews{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:14px;padding:12px 14px;border-radius:12px;background:#fff4dc}
+.today-reviews p{margin:0}
+details.mp-card>summary{cursor:pointer;list-style:none;font-size:17px;padding:2px 0;min-height:44px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+details.mp-card>summary::-webkit-details-marker{display:none}
+details.mp-card>summary::before{content:'▸';color:#ad4a58;font-size:15px;margin-right:4px}
+details.mp-card[open]>summary::before{content:'▾'}
+details.mp-card[open]>summary{margin-bottom:10px}
+.mp-summary-title{font-weight:700}
+@media (max-width:640px){
+ .today-session{grid-template-columns:1fr;gap:6px}
+ .today-act .primary{width:100%}
+}
+.today-card .primary,.today-card .primary:hover{color:#fff}
+.calendar-empty{border:2px dashed #d9a7b0;background:#fffafb}
+.calendar-empty .primary{color:#fff}

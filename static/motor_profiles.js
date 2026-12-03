@@ -23,9 +23,10 @@ function mpCardHtml(){
  const cur=d.current?d.profiles[d.current]:null,sug=d.suggested?d.profiles[d.suggested]:null;
  const options=[`<option value="auto" ${d.mode==='auto'?'selected':''}>Automático${sug?' (sugestão: '+esc(sug.label)+')':''}</option>`].concat(d.order.map(k=>`<option value="${k}" ${d.mode==='manual'&&d.current===k?'selected':''}>${esc(d.profiles[k].label)} — ${esc(d.profiles[k].description)}</option>`)).join('');
  const suggestion=d.mode==='manual'&&d.suggested&&d.suggested!==d.current?`<div class="notice"><strong>Sugestão pelos seus simulados: ${esc(sug.label)}.</strong> ${esc(d.reason||'')} <button type="button" class="secondary" data-act="mp-use-suggestion">Usar sugestão</button></div>`:'';
- const head=cur?`<p class="mp-current"><strong>${esc(cur.label)}</strong> · ${esc(cur.description)} <span class="tag">${d.mode==='auto'?'escolhido pelo motor':'escolhido por você'}</span></p>${d.mode==='auto'&&d.reason?`<p class="micro">${esc(d.reason)}</p>`:''}`:`<p class="micro">${esc(d.reason||'O foco será definido depois do primeiro simulado completo.')}</p>`;
+ const head=cur?`<p class="mp-current"><strong>${esc(cur.label)}</strong> · ${esc(cur.description)} <span class="tag">${d.mode==='auto'?'sugerido pelo sistema':'escolhido por você'}</span></p>${d.mode==='auto'&&d.reason?`<p class="micro">${esc(d.reason)}</p>`:''}`:`<p class="micro">${esc(d.reason||'O foco será definido depois do primeiro simulado completo.')}</p>`;
  const signals=d.signals&&mpManager()===false&&typeof ME!=='undefined'&&ME._studentView?`<p class="micro">Para a gestão: ${d.signals.sims} simulado(s) completo(s) · média ${d.signals.media??'—'} · acerto ${d.signals.accuracy!=null?Math.round(d.signals.accuracy*100)+'%':'—'} · recorrência ${Math.round((d.signals.recurrence||0)*100)}%.</p>`:'';
- return `<section class="card mp-card" data-mp-card="${esc(mpTarget()+'|'+d.mode+'|'+d.current)}"><h2>Meu foco de estudos</h2>${head}${d.provisional?'<p class="micro">Definido com um único simulado completo; pode mudar depois do próximo.</p>':''}${suggestion}<div class="mp-choose"><label>Trocar foco<select id="mp-choice">${options}</select></label><button type="button" class="primary" data-act="mp-save">Salvar foco</button></div><p class="micro">O foco define como as revisões entram na sua semana. Vale a partir da próxima vez que a semana for organizada.</p>${signals}</section>`;
+ /* v3.27.0: fica fechado depois do bloco Hoje; abre ao tocar no título. */
+ return `<details class="card mp-card" data-mp-card="${esc(mpTarget()+'|'+d.mode+'|'+d.current)}"><summary><span class="mp-summary-title">Meu foco de estudos</span>${cur?' · <strong>'+esc(cur.label)+'</strong>':''}</summary>${head}${d.provisional?'<p class="micro">Definido com um único simulado completo; pode mudar depois do próximo.</p>':''}${suggestion}<div class="mp-choose"><label>Trocar foco<select id="mp-choice">${options}</select></label><button type="button" class="primary" data-act="mp-save">Salvar foco</button></div><p class="micro">O foco define como as revisões entram na sua semana. Vale a partir da próxima vez que a semana for organizada.</p>${signals}</details>`;
 }
 function mpEnsureCard(){
  const main=document.getElementById('main');if(!main)return;
@@ -37,6 +38,8 @@ function mpEnsureCard(){
  if(!card){if(old)old.remove();return;}
  if(old&&old.dataset.mpCard===card.dataset.mpCard)return;
  if(old){old.replaceWith(card);return;}
+ const today=main.querySelector('.today-card');
+ if(today){today.after(card);return;}
  const anchor=main.querySelector('.page-head, header, h1');
  const host=anchor&&anchor.closest('#main > *')||null;
  if(host&&host.nextSibling)main.insertBefore(card,host.nextSibling);else main.prepend(card);
