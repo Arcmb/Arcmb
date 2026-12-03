@@ -421,3 +421,30 @@ details.mp-card[open]>summary{margin-bottom:10px}
 .today-card .primary,.today-card .primary:hover{color:#fff}
 .calendar-empty{border:2px dashed #d9a7b0;background:#fffafb}
 .calendar-empty .primary{color:#fff}
+
+/* === v3.28.0: telas do aluno no celular === */
+.time small{display:block;font-weight:500}
+.agenda-day .time small{display:none}
+.agenda-day.is-empty{padding-top:12px;padding-bottom:12px;margin-bottom:8px}
+.agenda-day.is-empty h3{border-bottom:0;padding-bottom:0;margin:0;font-size:15px;color:var(--muted)}
+.agenda-day.is-today{border:2px solid #ad4a58}
+.today-badge{margin-right:6px;background:#ad4a58;color:#fff}
+@media (max-width:760px){
+ /* Alvos de toque: no mínimo 44px de altura. */
+ #main button,#main .button,#main select,#main input:not([type=checkbox]):not([type=radio]):not([type=hidden]){min-height:44px}
+ #main summary{min-height:44px;display:flex;align-items:center}
+ #main input[type=checkbox],#main input[type=radio]{width:22px;height:22px;flex:0 0 22px}
+ #main label:has(> input[type=checkbox]),#main label:has(> input[type=radio]),#main label.check{min-height:44px;display:flex;align-items:center;gap:10px}
+ /* Controles do Quadro semanal mais enxutos. */
+ .study-week-nav span{display:none}
+ [data-act="print"]{display:none}
+ /* Tabelas em cartões. */
+ table.stack-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+ table.stack-table,table.stack-table tbody,table.stack-table tr,table.stack-table td{display:block;width:100%}
+ table.stack-table tr{border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-bottom:10px;background:#fff}
+ table.stack-table td{display:flex;justify-content:space-between;gap:12px;border:0;border-bottom:1px solid #f1e4e7;padding:8px 0;text-align:right;white-space:normal}
+ table.stack-table td:last-child{border-bottom:0}
+ table.stack-table td::before{content:attr(data-label);font-weight:650;color:var(--muted);text-align:left;flex:0 0 45%}
+ table.stack-table td:first-child{font-weight:700}
+ .table-wrap:has(> table.stack-table){overflow:visible}
+}
