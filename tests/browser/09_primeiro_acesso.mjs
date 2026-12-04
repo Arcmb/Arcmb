@@ -30,6 +30,7 @@ await sleep(800);await click('[data-act="cg-deciding"]');await click('[data-act=
 check('Objetivo e período marcados',await ev(`document.querySelectorAll('#ob-overlay .on').length`)===2);
 await shot('ob-2');
 await click('[data-act="ob-next"]');
+check('Orientação antes dos horários',await ev(`!!document.querySelector('#ag-intro[open]')`));await click('#ag-intro-ok');
 check('Continuar bloqueado sem horário',await ev(`document.querySelector('[data-act="ob-next"]').disabled`));
 // v3.33.0: agenda semanal. Segunda a sexta 19h–22h livres; sábado 8h–12h livre; segunda 13h15–13h45 compromisso.
 const addBlock=async(day,start,end,kind,activity='')=>{await click(`.ag-slot[aria-label^="Adicionar horário: ${day}, ${start.slice(0,2)}:"]`);
@@ -39,6 +40,10 @@ await addBlock('Sábado','08:00','12:00','free');await addBlock('Segunda','13:15
 check('Total de horas calculado',/19h/.test(await ev(`document.querySelector('#ag-total').textContent`)),await ev(`document.querySelector('#ag-total').textContent`));
 check('Continuar liberado com horário livre',!(await ev(`document.querySelector('[data-act="ob-next"]').disabled`)));
 await shot('ob-3');
+await click('[data-act="ob-next"]');
+// v3.35.0: conferência com três "Sim".
+check('Conferência bloqueia sem as três confirmações',await ev(`document.querySelector('[data-act="ob-next"]').disabled`));
+for(const k of ['routine','extra','free'])await click(`[data-act="ob-check"][data-k="${k}"]`);
 await click('[data-act="ob-next"]');
 for(const [d,lv] of [['Matemática',5],['Química',4],['Física',4],['Português',2]])await click(`[data-act="ob-level"][data-v="${d}"][data-lv="${lv}"]`);
 check('Quatro disciplinas com nível',(await ev(`document.querySelector('.ob-count').textContent`)).startsWith('4'));
@@ -51,6 +56,8 @@ await ev(`[...document.querySelectorAll('[data-act="ob-topic"]')].find(b=>b.text
 await click('[data-act="ob-next"]');
 for(const [k,v] of [['focus','25'],['review','reread'],['hard','remember']])await click(`[data-act="ob-habit"][data-k="${k}"][data-v="${v}"]`);
 check('Técnicas sugeridas',await ev(`document.querySelectorAll('#ob-overlay .ob-tip').length`)>=2);
+await click('[data-act="ob-next"]');
+check('Confirmação final',/Posso montar seu cronograma/.test(await ev(`document.querySelector('#ob-overlay .ob-body').textContent`)));
 await click('[data-act="ob-next"]');await sleep(5000);
 check('Tela final',await ev(`!!document.querySelector('#ob-overlay .ob-done')`),await ev(`document.querySelector('#ob-overlay .ob-error')?.textContent||''`));
 await shot('ob-5');

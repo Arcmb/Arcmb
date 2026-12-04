@@ -47,7 +47,7 @@ def main():
 
     js = (ROOT / 'static' / 'onboarding_agenda.js').read_text(encoding='utf-8')
     for marker in ('openIntervals', 'makeLessons', 'colorLesson', 'Cadastrar horário escolar', 'Mesmo horário de segunda a sexta',
-                   'Dias específicos', 'Livre para estudar', 'Conferir horários', 'Já existe um bloco nesse intervalo', "op:'week_agenda'",
+                   'Dias específicos', 'Livre para estudo', 'Conferir horários', 'Já existe um bloco nesse intervalo', "op:'week_agenda'",
                    'openStandalone', 'Salvar horários', 'loadCalendar', "stopPropagation"):
         require(marker in js, f'Agenda marker missing: {marker}')
     require('style="' not in js and "style='" not in js, 'No inline style attributes (CSP).')

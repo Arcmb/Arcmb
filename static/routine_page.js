@@ -35,7 +35,7 @@ window.qiStudyTips=studyTips;
 // ---------- Visão geral ----------
 function routineStrip(){
  const free=freeWeekMinutes();
- return `<section class="card rp-strip"><div><h2>Meus horários</h2><p class="muted">${free?`<strong>${hoursText(free)}</strong> livres por semana para estudar.`:'Você ainda não marcou horários livres para estudar.'}</p></div>${button('Editar horários','agenda-open','secondary')}</section>`;
+ return `<section class="card rp-strip"><div><h2>Meus horários</h2><p class="muted">${free?`<strong>${hoursText(free)}</strong> livres por semana para estudar.`:'Você ainda não marcou horários livres para estudo.'}</p></div>${button('Editar horários','agenda-open','secondary')}</section>`;
 }
 function tipsCard(){
  const h=P&&P.settings&&P.settings.studyHabits;if(!h)return '';
@@ -78,7 +78,7 @@ function suggestionsSection(){
 }
 function agendaCard(){
  const saved=P&&P.settings&&P.settings.weekAgenda,free=freeWeekMinutes();
- return `<section class="card ag-card"><div><h2>Meus horários</h2><p class="muted">${free?`Escola, compromissos e <strong>${hoursText(free)}</strong> livres por semana para estudar.`:'Marque a escola, os compromissos e os horários livres para estudar.'}${saved?'':' Os horários abaixo continuam valendo e aparecem na agenda.'}</p></div>
+ return `<section class="card ag-card"><div><h2>Meus horários</h2><p class="muted">${free?`Escola, compromissos e <strong>${hoursText(free)}</strong> livres por semana para estudar.`:'Marque a escola, os compromissos e os horários livres para estudo.'}${saved?'':' Os horários abaixo continuam valendo e aparecem na agenda.'}</p></div>
  ${button('Editar horários','agenda-open','primary')}</section>`;
 }
 if(typeof routineView==='function'){
@@ -96,7 +96,7 @@ acts['rs-toggle']=el=>{
 };
 
 // ---------- Quadro semanal: períodos livres e "Editar horários" ----------
-const FREE_TITLE='Livre para estudar';
+const FREE_TITLE='Livre para estudo';
 function subtract(ranges,blocks){
  let out=ranges.slice();
  blocks.forEach(([a,b])=>{out=out.flatMap(([s,e])=>b<=s||a>=e?[[s,e]]:[...(a>s?[[s,a]]:[]),...(b<e?[[b,e]]:[])]);});
@@ -121,9 +121,9 @@ if(typeof calendarView==='function'){
   const saved=calendar;let html;
   calendar=saved.concat(freeItems(saved));
   try{html=prevCalendar.apply(this,arguments);}finally{calendar=saved;}
-  html=html.replace(/<div class="grid-event fixed">([^<]*)<br>Livre para estudar<\/div>/g,'<div class="grid-event free-time">$1<br>'+FREE_TITLE+'</div>')
-   .replace(/<div class="item fixed-row">(<div class="time">(?:(?!<\/div>).)*<\/div><div class="item-main"><strong>Livre para estudar<\/strong>)/g,'<div class="item free-row">$1');
-  const legend='<p class="cal-legend" aria-label="Legenda"><span class="lg fixed">Compromisso</span><span class="lg free">Livre para estudar</span><span class="lg study">Estudo</span><span class="lg review">Revisão</span><span class="lg done">Concluído</span></p>';
+  html=html.replace(/<div class="grid-event fixed">([^<]*)<br>Livre para estudo<\/div>/g,'<div class="grid-event free-time">$1<br>'+FREE_TITLE+'</div>')
+   .replace(/<div class="item fixed-row">(<div class="time">(?:(?!<\/div>).)*<\/div><div class="item-main"><strong>Livre para estudo<\/strong>)/g,'<div class="item free-row">$1');
+  const legend='<p class="cal-legend" aria-label="Legenda"><span class="lg fixed">Compromisso</span><span class="lg free">Livre para estudo</span><span class="lg study">Estudo</span><span class="lg review">Revisão</span><span class="lg done">Concluído</span></p>';
   html=html.replace(/(<button[^>]*data-act="generate"[^>]*>[^<]*<\/button>)/,'$1'+button('Editar horários','agenda-open','secondary'));
   html=html.replace(/(<button[^>]*data-act="print"[^>]*>[^<]*<\/button><\/div>)/,'$1'+legend);
   return html;

@@ -79,17 +79,11 @@ acts['mp-config-save']=async()=>{const d=await api('/api/motor/config',{config:m
 acts['mp-config-defaults']=async()=>{if(!mpDefaults)return;const d=await api('/api/motor/config',{config:mpDefaults});mpConfig=d.config;mpOverview=null;mpCache.clear();render();toast('Configuração padrão restaurada.');};
 acts['mp-overview']=async()=>{mpOverview={rows:[],students:0,withoutData:0};const box=document.querySelector('[data-act="mp-overview"]');if(box)box.textContent='Calculando…';try{mpOverview=await api('/api/motor/overview');}catch(e){mpOverview={error:e.message};}render();};
 
+// v3.36.0: o Motor de estudos saiu do menu e fica em Configurações (performance_levels.js abre esta tela).
 function mpNavFix(){
  const nav=document.getElementById('nav');if(!nav)return;
- const has=nav.querySelector('[data-view="motor"]');
- if(!mpManager()){if(has)has.remove();return;}
- if(!has){
-  const ref=nav.querySelector('[data-view="accounts"]');
-  const b=document.createElement('button');b.dataset.view='motor';b.innerHTML='<span class="nav-number"></span>Motor de estudos';
-  if(ref)nav.insertBefore(b,ref);else nav.appendChild(b);
- }
- nav.querySelector('[data-view="motor"]').classList.toggle('active',view==='motor');
- nav.querySelectorAll('button .nav-number').forEach((n,i)=>{n.textContent=String(i+1).padStart(2,'0');});
+ nav.querySelector('[data-view="motor"]')?.remove();
+ if(view==='motor')nav.querySelector('[data-view="settings"]')?.classList.add('active');
 }
 
 (function mpInstall(){

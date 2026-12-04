@@ -83,7 +83,13 @@ def main():
             t = FA.route(app, c, student, '/api/first-access/topics', 'POST', {'grade': '2em'})
             require(t['previousLabel'] == '1º ano do Ensino Médio' and any(d['name'] == 'Matemática' for d in t['disciplines']),
                     '2º ano shows the 1º ano contents.')
-            require(FA.route(app, c, student, '/api/first-access/topics', 'POST', {'grade': '1em'})['previous'] == '9ef', '1º ano shows the 9º ano.')
+            require(FA.route(app, c, student, '/api/first-access/topics', 'POST', {'grade': '1em'})['previous'] == ['9ef'], '1º ano shows the 9º ano.')
+            third = FA.route(app, c, student, '/api/first-access/topics', 'POST', {'grade': '3em'})
+            years = {x['year'] for d in third['disciplines'] for x in d['topics']}
+            require(third['previous'] == ['1em', '2em'] and years == {'1º ano', '2º ano'} and third['previousLabel'] == '1º ano e 2º ano do Ensino Médio',
+                    '3º ano sees the 1º and 2º ano contents, labeled by year.')
+            done = FA.route(app, c, student, '/api/first-access/topics', 'POST', {'grade': 'concluido'})
+            require({x['year'] for d in done['disciplines'] for x in d['topics']} == {'1º ano', '2º ano', '3º ano'}, 'Graduates see all three years.')
             refused(lambda: FA.route(app, c, other, '/api/first-access/topics', 'POST', {'user': sid}), 'permissão', PermissionError)
 
             # --- assuntos com simulado: erros destacados ---
@@ -149,7 +155,7 @@ def main():
                    'Meus cursos', '/api/courses/import', 'Cursos e notas de corte', "ME.role==='master'"):
         require(marker in cg, f'Courses marker missing: {marker}')
     rp = (ROOT / 'static' / 'routine_page.js').read_text(encoding='utf-8')
-    for marker in ('Editar horários', 'Sugestões de rotina', 'Livre para estudar', 'free-time', 'Técnicas de estudo', 'rs-toggle',
+    for marker in ('Editar horários', 'Sugestões de rotina', 'Livre para estudo', 'free-time', 'Técnicas de estudo', 'rs-toggle',
                    'Para quem é indicada', 'Carga de estudo', 'qiStudyTips'):
         require(marker in rp, f'Routine page marker missing: {marker}')
     for path in ('onboarding_agenda.js', 'course_goals.js', 'routine_page.js', 'onboarding.js'):

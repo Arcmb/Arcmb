@@ -48,11 +48,11 @@ function pickerHtml(state){
  if(!cg.rows){load();return '<p class="micro">Carregando cursos…</p>';}
  const chosen=state.choices.map(c=>{const o=find(c);const mods=o?[...o.modalities.keys()]:[];
   return `<li class="cg-choice"><div class="cg-choice-head"><div>${label(c)}</div><button type="button" class="cg-remove" data-act="cg-remove" data-k="${esc(keyOf(c))}" aria-label="Tirar ${esc(c.course)} (${esc(c.university)}, ${esc(c.campus)})">Tirar</button></div>
-  <label class="cg-mod">Por qual modalidade você pretende concorrer?<select data-cg="modality" data-k="${esc(keyOf(c))}">${mods.length?mods.map(m=>`<option ${m===c.modality?'selected':''}>${esc(m)}</option>`).join(''):'<option value="">Sem modalidades cadastradas</option>'}</select></label>
-  <div class="cg-cut-box"><span class="cg-cut-title">Notas de corte</span>${cutoffsHtml(o,c.modality)}</div></li>`;}).join('');
+  <label class="cg-mod">Por qual modalidade você pretende concorrer?${typeof window.qiHelpBtn==='function'?window.qiHelpBtn('modality'):''}<select data-cg="modality" data-k="${esc(keyOf(c))}">${mods.length?mods.map(m=>`<option ${m===c.modality?'selected':''}>${esc(m)}</option>`).join(''):'<option value="">Sem modalidades cadastradas</option>'}</select></label>
+  <div class="cg-cut-box"><span class="cg-cut-title">Notas de corte ${typeof window.qiHelpBtn==='function'?window.qiHelpBtn('cutoff'):''}</span>${cutoffsHtml(o,c.modality)}</div></li>`;}).join('');
  return `<div class="cg-picker">
  <div class="cg-top"><label class="cg-search">Cursos de interesse <small>Escolha até ${MAX} opções, na UFPA e na UEPA.</small><input type="search" data-cg="query" value="${esc(state.query||'')}" placeholder="Buscar curso, universidade ou campus" autocomplete="off"></label>
- <button type="button" class="ob-chip ${state.deciding?'on':''}" data-act="cg-deciding" aria-pressed="${!!state.deciding}">Ainda estou decidindo</button></div>
+ <button type="button" class="ob-chip ${state.deciding?'on':''}" data-act="cg-deciding" aria-pressed="${!!state.deciding}">Ainda estou decidindo</button>${typeof window.qiHelpBtn==='function'?window.qiHelpBtn('deciding'):''}</div>
  <div class="cg-results" id="cg-results" role="group" aria-label="Cursos">${resultsHtml(state)}</div>
  ${chosen?`<p class="cg-count">${state.choices.length} de ${MAX} opções</p><ol class="cg-chosen">${chosen}</ol>`:''}</div>`;
 }
@@ -152,12 +152,44 @@ function adminSection(){
  <p class="micro">${(cg.rows||[]).length} linha(s) cadastrada(s) · ${options().length} opção(ões) de curso para os alunos.</p>
  <div id="cg-admin-rows">${adminTable()}</div></section>`;
 }
+// ---------- Configurações: conteúdos-base por série (Master) ----------
+// Usados no primeiro acesso de quem ainda não tem simulados: o aluno vê os conteúdos da série anterior à dele.
+const gt={data:null,loading:false,error:'',grade:'1em'};
+async function gtLoad(){
+ if(gt.loading)return;gt.loading=true;gt.error='';
+ try{gt.data=await api('/api/first-access/grade-topics');}catch(e){gt.error=e.message||'Não foi possível carregar os conteúdos.';}
+ finally{gt.loading=false;if(view==='settings')render();}
+}
+function gtDiscipline(d,i){
+ return `<div class="gt-disc" data-gt-disc="${i}"><div class="gt-disc-head"><label>Disciplina<input data-gt="name" maxlength="80" value="${esc(d.name)}"></label><button type="button" class="secondary danger-text" data-act="gt-remove" data-i="${i}">Tirar disciplina</button></div>
+ <label>Conteúdos <small>um por linha</small><textarea data-gt="topics" rows="${Math.min(12,Math.max(4,d.topics.length+1))}">${esc(d.topics.join('\n'))}</textarea></label></div>`;
+}
+function gtSection(){
+ if(gt.error)return `<section class="card"><h2>Conteúdos-base por série</h2><p class="form-error">${esc(gt.error)}</p></section>`;
+ if(!gt.data){gtLoad();return '<section class="card"><h2>Conteúdos-base por série</h2><p>Carregando…</p></section>';}
+ const g=gt.data.grades.find(x=>x.id===gt.grade)||gt.data.grades[0];
+ const who={'9ef':'alunos do 1º ano','1em':'alunos do 2º ano','2em':'alunos do 3º ano','3em':'quem já concluiu o Ensino Médio'}[g.id]||'';
+ return `<section class="card gt-admin" id="gt-admin"><h2>Conteúdos-base por série</h2><p>Só o Master edita. No primeiro acesso, o aluno sem resultados de simulados informa a série e marca, nos conteúdos da <strong>série anterior</strong>, os assuntos em que teve dificuldade. Eles viram revisões iniciais.</p>
+ <div class="gt-tabs" role="tablist">${gt.data.grades.map(x=>`<button type="button" role="tab" aria-selected="${x.id===g.id}" class="${x.id===g.id?'primary':'secondary'}" data-act="gt-grade" data-g="${x.id}">${esc(x.label)}</button>`).join('')}</div>
+ <p class="micro">Estes conteúdos aparecem para <strong>${esc(who)}</strong>. ${g.custom?'Lista cadastrada pelo Master.':'Lista padrão do sistema (ainda não editada).'}</p>
+ <div id="gt-list">${g.disciplines.map(gtDiscipline).join('')}</div>
+ <div class="actions">${button('Adicionar disciplina','gt-add','secondary')}${g.custom?button('Voltar à lista padrão','gt-reset','secondary'):''}${button('Salvar conteúdos','gt-save','primary')}</div></section>`;
+}
+function gtRead(){return [...document.querySelectorAll('#gt-list [data-gt-disc]')].map(box=>({name:box.querySelector('[data-gt="name"]').value,topics:box.querySelector('[data-gt="topics"]').value.split('\n').map(x=>x.trim()).filter(Boolean)}));}
+function gtCurrent(){return gt.data.grades.find(x=>x.id===gt.grade);}
+acts['gt-grade']=el=>{gt.grade=el.dataset.g;render();document.getElementById('gt-admin')?.scrollIntoView({block:'start'});};
+acts['gt-add']=()=>{const g=gtCurrent();g.disciplines=gtRead();g.disciplines.push({name:'',topics:[]});render();const all=document.querySelectorAll('#gt-list [data-gt="name"]');all[all.length-1]?.focus();};
+acts['gt-remove']=el=>{const g=gtCurrent();g.disciplines=gtRead();g.disciplines.splice(Number(el.dataset.i),1);render();};
+acts['gt-save']=async()=>{const d=await api('/api/first-access/grade-topics/save',{grade:gt.grade,disciplines:gtRead()});gt.data=d;render();toast('Conteúdos salvos para '+gtCurrent().label+'.');};
+acts['gt-reset']=async()=>{if(!confirm('Voltar à lista padrão do sistema para esta série?'))return;gt.data=await api('/api/first-access/grade-topics/reset',{grade:gt.grade});render();toast('Lista padrão restaurada.');};
+document.addEventListener('input',e=>{if(e.target?.closest&&e.target.closest('#gt-admin'))e.stopPropagation();},true);
+
 // A aba Configurações é criada por page_layout.js, carregado depois deste arquivo.
 function wrapSettings(){
- if(typeof window.settingsView!=='function'||window.settingsView._cg)return;
+ if(typeof window.settingsView!=='function'||(window.settingsView._flags||{}).cg)return;
  const baseSettings=window.settingsView;
- window.settingsView=function(){const html=baseSettings.apply(this,arguments);return typeof ME!=='undefined'&&ME&&ME.role==='master'&&!ME._studentView?html+adminSection():html;};
- window.settingsView._cg=true;
+ window.settingsView=function(){const html=baseSettings.apply(this,arguments);return typeof ME!=='undefined'&&ME&&ME.role==='master'&&!ME._studentView?html+adminSection()+gtSection():html;};
+ window.settingsView._flags={...(baseSettings._flags||{}),cg:true};
 }
 wrapSettings();
 document.addEventListener('DOMContentLoaded',wrapSettings);window.addEventListener('load',wrapSettings);

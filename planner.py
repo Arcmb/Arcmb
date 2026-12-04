@@ -178,8 +178,27 @@ def evidence(p,subject_id,content_id=None):
     total=sum(x['total']for x in observations)
     return dict(total=total,rate=sum(x['correct']for x in observations)/total if total else None,days=len({x['date']for x in observations}))
 
+def marked_free_limits(p,s,start,td):
+    """v3.35.0: quem marcou os horários na agenda (settings.useMarkedFree) tem o limite de carga ajustado
+    ao próprio tempo livre: se as metas das disciplinas e as revisões pedem mais do que o limite do perfil,
+    os horários livres de outros turnos também são usados. A preferência de turno continua decidindo a ordem."""
+    if not s.get('useMarkedFree'):return s
+    reserve=1-s['reservePct']/100;days={}
+    for i in range(7):
+        d=add(start,i)
+        if d>=td:days[d]=int(sum(b-a for a,b in free(p,d))*reserve)
+    free_week=sum(days.values());free_days=len([v for v in days.values() if v>0])
+    if not free_week:return s
+    subjects=[x for x in p['subjects'] if x.get('active') and x.get('kind')=='study']
+    due=sum(int(x.get('reviewMinutes') or 0) for x in p['contents'] if x.get('status')=='studied' and not x.get('paused') and x.get('nextDue') and x['nextDue']<=add(start,6))
+    need=int(sum(int(x.get('weeklyMin') or 0) for x in subjects)*1.25)+due
+    weekly=max(s['weeklyGoal'],min(free_week,need,5040))
+    daily=max(s['dailyMax'],min(720,max(days.values()),int(math.ceil(weekly/max(free_days,1)*1.3/10)*10)))
+    return dict(s,weeklyGoal=weekly,dailyMax=daily)
+
 def generate(p,week_start,current=None,mode="reorganize",bonuses=None,subject_bonuses=None):
     current=current or now();start=week(week_start);end=add(start,6);td=current.date().isoformat();mins=current.hour*60+current.minute;s=p['settings']
+    s=marked_free_limits(p,s,start,td)
     if mode not in ('fill','reorganize'):raise ValueError('Modo inválido.')
     bonuses=bonuses or {}
     subject_bonuses=subject_bonuses or {}
@@ -306,11 +325,14 @@ def feedback(p,data):
     if session and session['status']!='planned':raise ValueError('Esta atividade já tem resultado registrado.')
     d=data.get('date')or today()
     if date(d)>date(today()):raise ValueError('Não registre uma execução em data futura.')
-    if session and date(d)<date(session['date']):raise ValueError('Mova o bloco para a data da execução antes de registrar.')
+    # v3.35.0: feito antes do dia marcado? O bloco vai para o dia em que foi feito (antes, o registro era recusado).
+    moved_from=''
+    if session and date(d)<date(session['date']):moved_from=session['date'];session['date']=d
     if c and (c['status']!='studied' or d<c['studiedOn']) and not(session and session['kind']=='study'):raise ValueError('Confirme primeiro o estudo do conteúdo.')
     f=dict(id=uid(),sessionId=session['id']if session else '',subjectId=session['subjectId']if session else c['subjectId'],contentId=c['id']if c else '',date=d,status=data['status'],actualMin=int(data['actualMin']),total=int(data.get('total',0)),correct=int(data.get('correct',0)),help=data.get('help','none'),confidence=data.get('confidence','medium'),reason=data.get('reason',''),detail=data.get('detail',''),notes=str(data.get('notes',''))[:1200],methods=[str(x) for x in data.get('methods',[]) if str(x) in ('questoes','correcao','resumo','flashcards','releitura','videoaula','explicacao','mapa','monitoria','outro')][:12],monitoring=bool(data.get('monitoring',False)),monitoringNotes=str(data.get('monitoringNotes',''))[:500],reviewDescription=str(data.get('reviewDescription',''))[:1200],perceivedDifficulty=max(1,min(5,int(data.get('perceivedDifficulty',3) or 3))),needsAttention=bool(data.get('needsAttention',False)),at=now().isoformat())
     if f['status']=='missed':f['actualMin']=0;f['total']=0;f['correct']=0
     if session:session['status']=f['status']
+    if moved_from:f['movedFrom']=moved_from
     p['feedback'].insert(0,f)
     if c and session and session['kind']=='study' and f['status']=='done':
         c['status']='studied';c['studiedOn']=d;c['studiedTime']=hm(session['start']);c['studyMinutes']=f['actualMin'];c['stage']=0;c['nextDue']=d if p['settings']['sameDay']else add(d,p['settings']['intervals'][0]);p['studyLogs'].append(dict(id=uid(),contentId=c['id'],date=d,minutes=f['actualMin']))

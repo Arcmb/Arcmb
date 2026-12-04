@@ -16,7 +16,7 @@
  const CONTAINERS=['management-dashboard'];
  const PAGE_NAMES={home:'Visão geral',calendar:'Quadro semanal','review-table':'Revisões',reviews:'Revisões',performance:'Desempenho',
   reports:'Meus relatórios',routine:'Rotina e horários',subjects:'Disciplinas e metas',contents:'Conteúdos estudados',mapping:'Mapeamento objetivo',
-  diagnosis:'Observações pessoais',checks:'Verificações',password:'Minha senha',accounts:'Alunos',exams:'Mapa de questões',
+  diagnosis:'Observações pessoais',checks:'Histórico',password:'Minha senha',accounts:'Alunos',exams:'Mapa de questões',
   'result-import':'Importar resultados','result-export':'Exportar resultados','result-model':'Modelo de resultados','report-admin':'Cadastro de relatórios',
   data:'Dados e backup',settings:'Configurações'};
  let saved=null,loading=false,draft=null,draftKey='',busy=false,ui={};

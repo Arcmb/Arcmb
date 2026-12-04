@@ -1,5 +1,7 @@
 """Objective routine mapping, reviewable proposals and bounded statistical hints.
-No AI calls, psychological labels, inferred availability or automatic consent.
+No AI calls, psychological labels or inferred availability.
+v3.35.0: the aggregated collective contribution of Aluno accounts is on by default; the account holder
+can turn it off (an explicit enabled=0 row) and that removes their contributions.
 """
 from __future__ import annotations
 import copy
@@ -146,11 +148,11 @@ def collective(app,c,user,target,p):
     role=app.db.execute(c,'SELECT role FROM hmay_users WHERE id=?',(target,)).fetchone()
     if not role or role['role'] not in ('aluno','user'):return info
     consent=app.db.execute(c,'SELECT enabled FROM hmay_adaptive_consent WHERE user_id=?',(target,)).fetchone()
-    if not consent or not consent['enabled']:return info
+    if consent and not consent['enabled']:return info  # Sem registro = ativada por padrão (v3.35.0).
     info['enabled']=True;key=cohort(p)
     if not key:
         info['notice']='Responda foco e estabilidade da rotina para formar um grupo comparável.';return info
-    rows=app.db.execute(c,"SELECT o.user_id,o.period,o.result,o.at FROM hmay_adaptive_observations o JOIN hmay_users u ON u.id=o.user_id JOIN hmay_adaptive_consent a ON a.user_id=u.id WHERE u.active=1 AND u.role IN ('aluno','user') AND a.enabled=1 AND o.cohort=? AND o.user_id<>? AND o.at>=? ORDER BY o.at DESC LIMIT 6000",(key,target,P.add(P.today(),-90))).fetchall()
+    rows=app.db.execute(c,"SELECT o.user_id,o.period,o.result,o.at FROM hmay_adaptive_observations o JOIN hmay_users u ON u.id=o.user_id LEFT JOIN hmay_adaptive_consent a ON a.user_id=u.id WHERE u.active=1 AND u.role IN ('aluno','user') AND COALESCE(a.enabled,1)=1 AND o.cohort=? AND o.user_id<>? AND o.at>=? ORDER BY o.at DESC LIMIT 6000",(key,target,P.add(P.today(),-90))).fetchall()
     groups={};contrib={}
     for r in rows:
         pair=(r['user_id'],r['period'])
@@ -402,7 +404,7 @@ def record(app,c,user,target,before,after,op,data):
         role=app.db.execute(c,'SELECT role FROM hmay_users WHERE id=?',(target,)).fetchone()
         consent=app.db.execute(c,'SELECT enabled FROM hmay_adaptive_consent WHERE user_id=?',(target,)).fetchone()
         key=cohort(after)
-        if role and role['role'] in ('user','aluno') and consent and consent['enabled'] and key:
+        if role and role['role'] in ('user','aluno') and (consent is None or consent['enabled']) and key:
             for f in after['feedback']:
                 if f['id'] in oldids:continue
                 obs=observation(after,f)

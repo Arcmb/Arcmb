@@ -12,12 +12,14 @@ import re
 
 import planner as P
 
+# Série atual -> séries cujos conteúdos o aluno revê (v3.35.0: o 3º ano vê o 1º e o 2º; quem concluiu vê os três).
 GRADES = {
-    '1em': ('1º ano do Ensino Médio', '9ef'),
-    '2em': ('2º ano do Ensino Médio', '1em'),
-    '3em': ('3º ano do Ensino Médio', '2em'),
-    'concluido': ('Já concluí o Ensino Médio', '3em'),
+    '1em': ('1º ano do Ensino Médio', ('9ef',)),
+    '2em': ('2º ano do Ensino Médio', ('1em',)),
+    '3em': ('3º ano do Ensino Médio', ('1em', '2em')),
+    'concluido': ('Já concluí o Ensino Médio', ('1em', '2em', '3em')),
 }
+GRADE_SHORT = {'9ef': '9º ano', '1em': '1º ano', '2em': '2º ano', '3em': '3º ano'}
 GRADE_NAMES = {'9ef': '9º ano do Ensino Fundamental', '1em': '1º ano do Ensino Médio', '2em': '2º ano do Ensino Médio',
                '3em': '3º ano do Ensino Médio'}
 
@@ -180,6 +182,81 @@ def exam_topics(app, c, target_id):
     return result
 
 
+# ---------- conteúdos-base por série, editáveis pelo Master (v3.35.0) ----------
+EDITABLE_GRADES = ('9ef', '1em', '2em', '3em')
+_SETTING = 'grade_topics:'
+
+
+def _clean_catalog(disciplines):
+    if not isinstance(disciplines, list) or len(disciplines) > 40:
+        raise ValueError('Envie até 40 disciplinas por série.')
+    out, seen = [], set()
+    for d in disciplines:
+        if not isinstance(d, dict):
+            raise ValueError('Disciplina inválida.')
+        name = _text(d.get('name'), 80)
+        if not name:
+            continue
+        if _norm(name) in seen:
+            raise ValueError(f'A disciplina {name} aparece duas vezes.')
+        seen.add(_norm(name))
+        raw = d.get('topics') if isinstance(d.get('topics'), list) else []
+        items, keys = [], set()
+        for t in raw:
+            t = _text(t, 120)
+            if t and _norm(t) not in keys:
+                keys.add(_norm(t))
+                items.append(t)
+        if len(items) > 60:
+            raise ValueError(f'{name}: até 60 conteúdos.')
+        if items:
+            out.append({'name': name, 'topics': items})
+    if not out:
+        raise ValueError('Cadastre pelo menos uma disciplina com conteúdos.')
+    return out
+
+
+def grade_catalog(app, c, grade):
+    """Conteúdos da série: o cadastro do Master, ou a lista padrão do sistema."""
+    import json
+    import school_year as SY
+    SY.schema(app, c)
+    row = app.db.execute(c, 'SELECT value FROM hmay_settings WHERE key=?', (_SETTING + grade,)).fetchone()
+    if row:
+        try:
+            value = json.loads(row['value'])
+            if isinstance(value, list) and value:
+                return value, True
+        except (TypeError, ValueError):
+            pass
+    return [{'name': n, 'topics': list(t)} for n, t in GRADE_TOPICS.get(grade, {}).items()], False
+
+
+def grade_topics_route(app, c, user, path, data):
+    import json
+    import school_year as SY
+    if path == '/api/first-access/grade-topics':
+        return {'grades': [{'id': g, 'label': GRADE_NAMES[g], 'disciplines': grade_catalog(app, c, g)[0],
+                            'custom': grade_catalog(app, c, g)[1]} for g in EDITABLE_GRADES],
+                'canEdit': user.get('role') == 'master'}
+    if user.get('role') != 'master':
+        raise PermissionError('Somente o Master edita os conteúdos-base por série.')
+    grade = str(data.get('grade') or '')
+    if grade not in EDITABLE_GRADES:
+        raise ValueError('Série inválida.')
+    if path == '/api/first-access/grade-topics/save':
+        clean = _clean_catalog(data.get('disciplines'))
+        SY.set_setting(app, c, _SETTING + grade, json.dumps(clean, ensure_ascii=False, separators=(',', ':')), user['id'])
+        app.event(c, user, user['id'], 'grade_topics_saved')
+    elif path == '/api/first-access/grade-topics/reset':
+        SY.schema(app, c)
+        app.db.execute(c, 'DELETE FROM hmay_settings WHERE key=?', (_SETTING + grade,))
+        app.event(c, user, user['id'], 'grade_topics_reset')
+    else:
+        raise ValueError('Ação desconhecida.')
+    return grade_topics_route(app, c, user, '/api/first-access/grade-topics', {})
+
+
 def topics(app, c, user, data):
     import model_data as M
     target = M._er_target(app, c, user, data.get('user') or user.get('id'))
@@ -191,13 +268,27 @@ def topics(app, c, user, data):
     if grade not in GRADES:
         return {'source': 'grade', 'grades': grades, 'disciplines': []}
     previous = GRADES[grade][1]
-    return {'source': 'grade', 'grades': grades, 'grade': grade, 'previous': previous, 'previousLabel': GRADE_NAMES[previous],
-            'disciplines': [{'name': name, 'topics': [{'title': t} for t in items]} for name, items in GRADE_TOPICS[previous].items()]}
+    merged = {}
+    for g in previous:
+        for d in grade_catalog(app, c, g)[0]:
+            entry = merged.setdefault(_norm(d['name']), {'name': d['name'], 'topics': []})
+            entry['topics'] += [{'title': t, 'year': GRADE_SHORT[g], 'grade': g} for t in d['topics']]
+    if len(previous) == 1:
+        label = GRADE_NAMES[previous[0]]
+    else:
+        names = [GRADE_SHORT[g] for g in previous]
+        label = ', '.join(names[:-1]) + ' e ' + names[-1] + ' do Ensino Médio'
+    return {'source': 'grade', 'grades': grades, 'grade': grade, 'previous': list(previous), 'previousLabel': label,
+            'disciplines': list(merged.values())}
 
 
 def route(app, c, user, path, method, data):
     if path == '/api/first-access/topics' and method == 'POST':
         return topics(app, c, user, data)
+    if path.startswith('/api/first-access/grade-topics'):
+        if path == '/api/first-access/grade-topics' and method != 'GET':
+            raise ValueError('Use GET.')
+        return grade_topics_route(app, c, user, path, data)
     raise ValueError('Ação do primeiro acesso desconhecida.')
 
 

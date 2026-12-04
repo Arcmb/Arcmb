@@ -21,9 +21,9 @@ await ev(`document.querySelector('[data-act="mp-use-suggestion"]').click();1`);a
 check('Volta ao automático',await ev(`/escolhido pelo motor/.test(document.querySelector('.mp-card').innerText)`));
 // MASTER
 await login('arcmb','TEST_master_13579');
-let n=await nav();check('Master tem aba Motor de estudos',n.includes('Motor de estudos'),n);
+let n=await nav();check('v3.36.0: Motor de estudos fora do menu (fica em Configurações)',!n.includes('Motor de estudos'),n);
 check('Master sem card de foco na Visão geral',await ev(`!document.querySelector('.mp-card')`));
-await ev(`[...document.querySelectorAll('#nav button')].find(b=>b.textContent.includes('Motor de estudos')).click();1`);await sleep(2000);
+await ev(`view='settings';render();1`);await sleep(1500);await ev(`document.querySelector('[data-act="lv-motor"]').click();1`);await sleep(2000);
 check('Aba mostra configuração',await ev(`!!document.getElementById('mp-t-high') && document.getElementById('mp-t-high').value==='760'`));
 await ev(`document.getElementById('mp-t-rec').value='30';document.querySelector('[data-act="mp-config-save"]').click();1`);await sleep(1500);
 check('Salvar configuração',await ev(`document.getElementById('mp-t-rec').value==='30'`));
@@ -36,5 +36,5 @@ check('Visão do aluno: card com foco Base Sólida',await ev(`/Base Sólida/.tes
 check('Visão do aluno: gestão vê sinais',await ev(`/Para a gestão/.test(document.querySelector('.mp-card')?.innerText||'')`));
 check('Visão do aluno: sem aba Motor',!(await nav()).includes('Motor de estudos'));
 await ev(`document.querySelector('[data-act="student-view-return"]').click();1`);await sleep(3000);
-check('Volta e aba Motor reaparece',(await nav()).includes('Motor de estudos'));
+check('Volta e Configurações continua no menu',(await nav()).includes('Configurações'));
 const jsErrors=[...new Set(errors)];console.log('Falhas:',fails,'Erros JS:',jsErrors);process.exit(fails||jsErrors.length?1:0);

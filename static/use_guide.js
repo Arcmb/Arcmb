@@ -11,12 +11,12 @@
   home:['O resumo da sua semana: o que estudar hoje, as revisões que vencem e como foi o último simulado.','O cartão "Meu foco de estudos" mostra como o motor está organizando seus estudos. Você pode trocar o foco.','Para ver a semana completa, abra o Quadro semanal.'],
   mapping:['São 20 perguntas rápidas sobre como você estuda.','As respostas ajustam o tamanho dos blocos, as pausas e a carga de cada dia.','Leva uns 5 minutos. Refaça quando sua rotina mudar.'],
   diagnosis:['Conte com suas palavras o seu objetivo, os prazos e o que costuma atrapalhar.','A coordenação lê estas respostas para orientar você melhor.','Elas não mudam o cronograma automaticamente.'],
-  routine:['Marque os horários livres e os compromissos fixos: escola, trabalho, cursos.','O cronograma só coloca estudo onde você disse que está livre.','Mudou a rotina? Atualize aqui e gere a semana de novo.'],
+  routine:['Use Editar horários para a escola, os compromissos e os horários livres para estudo.','O cronograma só coloca estudo nos horários marcados como Livre para estudo.','Aqui também ficam os ajustes do tamanho dos blocos e as Sugestões de rotina.'],
   subjects:['Suas disciplinas, cada uma com dificuldade e importância de 1 a 5.','Quanto mais difícil e importante, mais espaço ela ganha na semana.','As disciplinas dos simulados aparecem aqui sozinhas.'],
   contents:['Registre cada assunto que estudou e quando.','É daqui que nascem as revisões, nos dias certos para não esquecer.','Os erros dos simulados também entram como conteúdos para revisar.'],
-  calendar:['Sua semana montada em blocos de estudo e de revisão.','Depois de estudar, marque cada bloco como feito, parcial ou não feito.','Mudou horários ou disciplinas? Use "Gerar semana".'],
+  calendar:['Sua semana em blocos: compromissos, horários livres, estudos e revisões.','Depois de estudar, toque no bloco e marque feito, parcial ou não feito.','Mudou a rotina? Use Editar horários. Para refazer a semana, Gerar / recalcular.'],
   reviews:['Tudo o que precisa voltar, organizado em atrasadas, de hoje e próximas.','Na tabela você vê o histórico de cada conteúdo e as próximas datas.','Não deu tempo hoje? Remarque, sem acumular uma lista impossível.'],
-  checks:['Confirme o que você realmente conseguiu fazer na semana.','Isso calibra a próxima semana para caber na sua vida real.'],
+  checks:['O histórico do que você registrou em cada bloco: tempo, acertos e ajuda.','Esses registros ajustam as próximas revisões e a carga da semana.'],
   performance:['Seus simulados: nota TRI por área, acertos e evolução.','Veja as disciplinas e os assuntos em que mais errou.','Esses erros já entram nas suas revisões.'],
   reports:['Relatórios que a coordenação preparou para você.'],
   password:['Troque sua senha aqui. Use pelo menos 12 caracteres e não repita senhas de outros sites.']
@@ -97,7 +97,9 @@
  }
  function installGuideTab(){
   const root=navRoot();if(!root)return false;
-  let button=root.querySelector('.guide-use-nav-button');
+  // v3.36.0: o aluno usa "Conhecendo o Meu Cronograma" (tour.js); o Guia de Uso fica para a gestão.
+  if(typeof ME!=='undefined'&&ME&&(['aluno','user','especial'].includes(ME.role)||ME._studentView)){root.querySelectorAll('.guide-use-nav-button:not(.tour-nav-button)').forEach(x=>x.remove());return true;}
+  let button=root.querySelector('.guide-use-nav-button:not(.tour-nav-button)');
   if(!button){button=document.createElement('button');button.type='button';button.className='guide-use-nav-button';button.innerHTML='<span aria-hidden="true">?</span><span>Guia de Uso</span>';root.appendChild(button);
    button.addEventListener('click',()=>{guideActive=true;navButtons().forEach(b=>b.classList.remove('active'));button.classList.add('active');renderGuidePage();window.scrollTo(0,0);});}
   return true;
