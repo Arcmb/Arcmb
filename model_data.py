@@ -3793,9 +3793,17 @@ def _reports_match(app,c,parsed):
         row=dict(raw);by_name.setdefault(F.norm(row['name']),[]).append(row)
     types=_reports_types(app,c,True)
     by_type={F.norm(x['name']):x for x in types}
+    # v3.30.0: aluno com um cadastro em cada ano (ex.: 2026 e 2027) vale o do ano letivo vigente.
+    import school_year as _school_year
+    by_year=_school_year.enrolled_years(app,c)
+    current=_school_year.current_year(app,c)
     matched=[];unmatched=[];ambiguous=[];unknown_types=[]
     for record in parsed['records']:
         candidates=by_name.get(F.norm(record['name']),[])
+        if len(candidates)>1:
+            in_year=[x for x in candidates if current in by_year.get(x['id'],())]
+            if len(in_year)==1:
+                candidates=in_year
         type_row=by_type.get(F.norm(record['type']))
         if not type_row:
             unknown_types.append(record['type']);continue

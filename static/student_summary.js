@@ -728,7 +728,7 @@ function reportBatchHtml(){
   if((p.unmatched||[]).length)issues.push('Alunos não encontrados: '+p.unmatched.join(', '));
   if((p.ambiguous||[]).length)issues.push('Nomes duplicados: '+p.ambiguous.join(', '));
   if((p.unknownTypes||[]).length)issues.push('Tipos não cadastrados: '+p.unknownTypes.join(', '));
-  preview='<div class="'+(issues.length?'notice warning':'notice success')+'"><strong>'+Number(p.matched||0)+' de '+Number(p.rows||0)+' linha(s) prontas.</strong>'+(issues.length?'<ul>'+issues.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>Todos os alunos e tipos foram reconhecidos.</p>')+'</div><div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Atividade</th><th>Tipo</th><th>Data</th><th>Relatório</th></tr></thead><tbody>'+(p.sample||[]).map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.activity)+'</td><td>'+esc(x.type)+'</td><td>'+esc(ssDate(x.date))+'</td><td>'+esc(x.reportName||'')+'</td></tr>').join('')+'</tbody></table></div><div class="actions"><button type="button" class="primary" data-act="report-batch-confirm"'+(issues.length?' disabled':'')+'>Confirmar cadastro em lote</button></div>';
+  preview='<div class="'+(issues.length?'notice warning':'notice success')+'"><strong>'+Number(p.matched||0)+' de '+Number(p.rows||0)+' linha(s) prontas.</strong>'+(issues.length?'<ul>'+issues.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>Todos os alunos e tipos foram reconhecidos.</p>')+'</div><div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Atividade</th><th>Tipo</th><th>Data</th><th>Relatório</th></tr></thead><tbody>'+(p.sample||[]).map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.activity)+'</td><td>'+esc(x.type)+'</td><td>'+esc(ssDate(x.date))+'</td><td>'+esc(x.reportName||'')+'</td></tr>').join('')+'</tbody></table></div><div class="actions"><button type="button" class="primary" data-act="report-batch-confirm"'+(issues.length?' disabled':'')+'>Confirmar cadastro em lote</button></div>'+(issues.length?'<p class="micro" role="status">O botão fica bloqueado até corrigir as linhas acima na planilha. Depois, envie o arquivo de novo e clique em Ler e conferir.</p>':'');
  }
  return '<section class="card"><h2>Cadastro em lote</h2><p>Envie um XLSX com aluno, atividade/simulado, tipo de relatório e link individual.</p><div class="actions"><button type="button" class="secondary" data-act="report-batch-template">Baixar modelo XLSX</button></div><label>Arquivo preenchido<input id="report-batch-file" type="file" accept=".xlsx"></label><p class="micro">'+esc(reportBatchDraft?.filename||'Nenhum arquivo selecionado.')+'</p><div class="actions"><button type="button" class="primary" data-act="report-batch-preview"'+(reportBatchDraft?.file?'':' disabled')+'>Ler e conferir</button></div>'+preview+'</section>';
 }
@@ -754,15 +754,21 @@ acts['report-model-save']=async el=>{
  reportAdminCache=await api('/api/model-data/report-model-save',{id,title,description,cover,active});studentReportsCache.clear();render();toast('Modelo atualizado.');
 };
 acts['report-batch-template']=async()=>{const d=await api('/api/model-data/report-batch-template',{});reportsDownload(d.filename,d.mime,d.file);};
+// v3.30.0: os botões mostram que estão trabalhando (antes parecia travado).
+async function reportBatchBusy(act,label,work){
+ const button=document.querySelector(`[data-act="${act}"]`);const old=button?.textContent;
+ if(button){button.disabled=true;button.textContent=label;}
+ try{return await work();}finally{if(button&&button.isConnected){button.disabled=false;button.textContent=old;}}
+}
 acts['report-batch-preview']=async()=>{
  if(!reportBatchDraft?.file)throw new Error('Selecione o XLSX.');
- reportBatchPreviewData=await api('/api/model-data/report-batch-preview',{file:reportBatchDraft.file,filename:reportBatchDraft.filename});
+ reportBatchPreviewData=await reportBatchBusy('report-batch-preview','Conferindo…',()=>api('/api/model-data/report-batch-preview',{file:reportBatchDraft.file,filename:reportBatchDraft.filename}));
  render();
 };
 acts['report-batch-confirm']=async()=>{
  if(!reportBatchDraft?.file)throw new Error('Selecione o XLSX.');
  if(!confirm('Cadastrar/atualizar os relatórios individuais listados na prévia?'))return;
- const d=await api('/api/model-data/report-batch-confirm',{file:reportBatchDraft.file,filename:reportBatchDraft.filename});
+ const d=await reportBatchBusy('report-batch-confirm','Cadastrando…',()=>api('/api/model-data/report-batch-confirm',{file:reportBatchDraft.file,filename:reportBatchDraft.filename}));
  reportAdminCache=null;reportBatchPreviewData=null;studentReportsCache.clear();await loadReportAdmin(true);
  toast('Cadastro concluído: '+Number(d.summary?.newReports||0)+' novo(s), '+Number(d.summary?.updatedReports||0)+' atualizado(s).');
 };
