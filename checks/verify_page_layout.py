@@ -35,7 +35,7 @@ def main():
             coord = dict(app.db.execute(c, 'SELECT * FROM hmay_users WHERE id=?',
                                         (app.db.create_user(c, 'coord.layout', 'Coord Layout', 'CoordTest991!', 'coordenador', False),)).fetchone())
             student = {'id': app.db.create_user(c, 'aluno.layout', 'Aluno Layout', 'AlunoTest991!', 'aluno', False), 'role': 'aluno'}
-            require(LAYOUT.route(app, c, student, '/api/layout', 'GET', {}) == {'layouts': {}}, 'Nothing saved yet.')
+            require(LAYOUT.route(app, c, student, '/api/layout', 'GET', {}) == {'layouts': {}, 'ui': {}}, 'Nothing saved yet.')
             data = {'key': 'home:aluno', 'order': ['today-card', 'mp-card', 'student-home-dashboard'],
                     'sizes': {'mp-card': 'half', 'today-card': 'full', 'student-home-dashboard': 'two-thirds'}}
             saved = LAYOUT.route(app, c, coord, '/api/layout/save', 'POST', data)
@@ -53,9 +53,15 @@ def main():
             refused(lambda: LAYOUT.route(app, c, student, '/api/layout/reset', 'POST', {'key': 'home:aluno'}), 'coordenação', PermissionError)
             LAYOUT.route(app, c, coord, '/api/layout/reset', 'POST', {'key': 'home:aluno'})
             require(set(LAYOUT.layouts(app, c)) == {'home:gestao'}, 'Reset returns the page to the default layout.')
+            # v3.32.0: tamanho dos relatórios (figurinha 3x4) para todos.
+            refused(lambda: LAYOUT.route(app, c, student, '/api/layout/ui', 'POST', {'name': 'report-size', 'value': 'small'}), 'coordenação', PermissionError)
+            refused(lambda: LAYOUT.route(app, c, coord, '/api/layout/ui', 'POST', {'name': 'report-size', 'value': 'gigante'}), 'Preferência')
+            LAYOUT.route(app, c, coord, '/api/layout/ui', 'POST', {'name': 'report-size', 'value': 'small'})
+            require(LAYOUT.route(app, c, student, '/api/layout', 'GET', {})['ui'] == {'report-size': 'small'}, 'Students read the report size.')
 
     js = (ROOT / 'static' / 'page_layout.js').read_text(encoding='utf-8')
-    for marker in ['/api/layout/save', '/api/layout/reset', 'Salvar para todos', 'Restaurar padrão', 'Organizar páginas', 'settingsView',
+    for marker in ['layout-open-student', 'layout-open-management', 'svRealUser', 'loadLayouts', 'report-size', '/api/layout/ui',
+                   'Organizar telas do aluno', '/api/layout/save', '/api/layout/reset', 'Salvar para todos', 'Restaurar padrão', 'Organizar páginas', 'settingsView',
                    'data-layout-move', 'data-layout-size', 'dragstart', "'management-dashboard'", 'style.order']:
         require(marker in js, f'Layout editor marker missing: {marker}')
     app_js = (ROOT / 'static' / 'app.js').read_text(encoding='utf-8')
@@ -67,6 +73,11 @@ def main():
     css = (ROOT / 'static' / 'style.css').read_text(encoding='utf-8')
     require('.layout-grid{display:grid;grid-template-columns:repeat(12' in css and '.layout-grid>.layout-half{grid-column:span 6}' in css, 'Grid widths.')
     require('@media (max-width:760px){\n .layout-grid{display:flex;flex-direction:column}' in css, 'Phones keep blocks at full width.')
+    require('aspect-ratio:3/4' in css and 'html[data-report-size="small"]' in css and '.report-paper-open{position:absolute;inset:0' in css,
+            'Reports as 3x4 stickers with small/medium/large sizes.')
+    require('await window.load()' in js and 'async function load(' not in js, 'Opening the student version calls the app loader.')
+    today = (ROOT / 'static' / 'today_home.js').read_text(encoding='utf-8')
+    require("out.indexOf('<div class=\"stats\">')>=0?'<div class=\"stats\">'" not in today, 'Today block always goes right after the page header.')
     print('MEUCRONOGRAMA_PAGE_LAYOUT_CHECK_OK: management saves page layouts for everyone; students read only; reset restores the default.', flush=True)
 
 

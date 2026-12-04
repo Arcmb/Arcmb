@@ -718,7 +718,7 @@ function reportTypesAdminHtml(types){
  return '<section class="card"><h2>Tipos de relatório</h2><p>Os tipos definem as linhas/seções que o aluno verá em “Meus relatórios”.</p><div class="report-type-new"><label>Novo tipo<input id="report-type-new-name" placeholder="Ex.: Diagnóstico"></label><label>Ordem<input id="report-type-new-order" type="number" value="10"></label><button type="button" class="primary" data-act="report-type-new">Criar tipo</button></div><div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Ordem</th><th>Status</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
 }
 function reportModelsAdminHtml(models){
- const rows=(models||[]).map(m=>'<tr><td><strong>'+esc(m.type_name)+'</strong></td><td>'+esc(m.activity)+(m.applied_on?'<br><small>'+esc(m.applied_on)+'</small>':'')+'</td><td><input data-report-model-title="'+esc(m.id)+'" value="'+esc(m.title||'')+'"><textarea data-report-model-description="'+esc(m.id)+'" rows="2" placeholder="Descrição geral">'+esc(m.description||'')+'</textarea></td><td><div class="report-cover-edit">'+(m.cover?'<img src="'+esc(m.cover)+'" alt="Capa">':'')+'<input data-report-model-cover="'+esc(m.id)+'" value="'+esc(m.cover||'')+'" placeholder="URL da capa ou imagem enviada"><input type="file" accept="image/*" data-report-cover-file="'+esc(m.id)+'"></div></td><td>'+Number(m.assignments||0)+'</td><td><label class="check"><input type="checkbox" data-report-model-active="'+esc(m.id)+'"'+(m.active?' checked':'')+'> Ativo</label></td><td><button type="button" class="secondary" data-act="report-model-save" data-model-id="'+esc(m.id)+'">Salvar</button></td></tr>').join('');
+ const rows=(models||[]).map(m=>'<tr><td><strong>'+esc(m.type_name)+'</strong></td><td>'+esc(m.activity)+(m.applied_on?'<br><small>'+esc(m.applied_on)+'</small>':'')+'</td><td><input data-report-model-title="'+esc(m.id)+'" value="'+esc(m.title||'')+'"><textarea data-report-model-description="'+esc(m.id)+'" rows="2" placeholder="Descrição geral">'+esc(m.description||'')+'</textarea></td><td>'+reportCoverEditHtml(m)+'</td><td>'+Number(m.assignments||0)+'</td><td><label class="check"><input type="checkbox" data-report-model-active="'+esc(m.id)+'"'+(m.active?' checked':'')+'> Ativo</label></td><td><button type="button" class="secondary" data-act="report-model-save" data-model-id="'+esc(m.id)+'">Salvar</button></td></tr>').join('');
  return '<section class="card"><h2>Modelos cadastrados</h2><p>Título, descrição e capa são informações gerais replicadas a todos os alunos vinculados ao mesmo modelo.</p><div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Atividade</th><th>Informações gerais</th><th>Capa</th><th>Alunos</th><th>Status</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
 }
 function reportBatchHtml(){
@@ -748,6 +748,39 @@ acts['report-type-new']=async()=>{
 acts['report-type-save']=async el=>{
  const id=el?.dataset?.typeId||'',name=document.querySelector('[data-report-type-name="'+CSS.escape(id)+'"]')?.value||'',sortOrder=Number(document.querySelector('[data-report-type-order="'+CSS.escape(id)+'"]')?.value||0),active=!!document.querySelector('[data-report-type-active="'+CSS.escape(id)+'"]')?.checked;
  reportAdminCache=await api('/api/model-data/report-type-save',{id,name,sortOrder,active});render();toast('Tipo atualizado.');
+};
+// v3.32.0: capa do modelo. A imagem escolhida é reduzida no navegador para o formato 3x4
+// (até 600x800, JPEG) e salva na hora. Links externos não aparecem por causa da política de
+// segurança do site, por isso a capa é sempre uma imagem enviada.
+function reportCoverEditHtml(m){
+ const id=esc(m.id),cover=String(m.cover||'');
+ const shown=cover.startsWith('data:image/');
+ return '<div class="report-cover-edit">'+(shown?'<img src="'+esc(cover)+'" alt="Capa atual">':'<div class="report-cover-empty">Sem capa</div>')+
+  '<input type="hidden" data-report-model-cover="'+id+'" value="'+esc(shown?cover:'')+'">'+
+  '<label class="secondary report-cover-pick">Escolher imagem<input type="file" accept="image/*" data-report-cover-file="'+id+'" class="sr-only"></label>'+
+  (shown?'<button type="button" class="secondary" data-act="report-cover-remove" data-model-id="'+id+'">Remover capa</button>':'')+
+  (cover&&!shown?'<p class="micro">O link antigo não aparece para os alunos. Envie a imagem.</p>':'')+'</div>';
+}
+async function reportCoverResize(file){
+ if(!file||!String(file.type||'').startsWith('image/'))throw new Error('Selecione um arquivo de imagem (JPG, PNG ou WEBP).');
+ if(file.size>25000000)throw new Error('A imagem passa de 25 MB. Escolha uma imagem menor.');
+ let source;
+ try{source=await createImageBitmap(file);}
+ catch(_){
+  const url=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result||''));r.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));r.readAsDataURL(file);});
+  source=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Não foi possível abrir esta imagem.'));img.src=url;});
+ }
+ const w=source.width,h=source.height;if(!w||!h)throw new Error('Não foi possível abrir esta imagem.');
+ const scale=Math.min(1,600/w,800/h),cw=Math.max(1,Math.round(w*scale)),ch=Math.max(1,Math.round(h*scale));
+ const canvas=document.createElement('canvas');canvas.width=cw;canvas.height=ch;
+ const g=canvas.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cw,ch);g.drawImage(source,0,0,cw,ch);
+ for(const q of [0.85,0.72,0.6]){const data=canvas.toDataURL('image/jpeg',q);if(data.length<700000)return data;}
+ throw new Error('A imagem ficou grande demais mesmo reduzida. Escolha outra imagem.');
+}
+acts['report-cover-remove']=async el=>{
+ const id=el.dataset.modelId,input=document.querySelector('[data-report-model-cover="'+CSS.escape(id)+'"]');
+ if(!input||!confirm('Remover a capa deste modelo?'))return;
+ input.value='';await acts['report-model-save']({dataset:{modelId:id}});
 };
 acts['report-model-save']=async el=>{
  const id=el?.dataset?.modelId||'',title=document.querySelector('[data-report-model-title="'+CSS.escape(id)+'"]')?.value||'',description=document.querySelector('[data-report-model-description="'+CSS.escape(id)+'"]')?.value||'',cover=document.querySelector('[data-report-model-cover="'+CSS.escape(id)+'"]')?.value||'',active=!!document.querySelector('[data-report-model-active="'+CSS.escape(id)+'"]')?.checked;
@@ -782,10 +815,16 @@ document.addEventListener('change',async event=>{
  }
  if(el?.matches('[data-report-cover-file]')){
   const file=el.files?.[0];if(!file)return;
-  if(!file.type.startsWith('image/'))throw new Error('Selecione uma imagem.');
-  if(file.size>600000)throw new Error('A capa deve ter no máximo 600 KB.');
-  const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));reader.readAsDataURL(file);});
-  const id=el.dataset.reportCoverFile,input=document.querySelector('[data-report-model-cover="'+CSS.escape(id)+'"]');if(input)input.value=data;
+  // v3.32.0: antes, imagem acima de 600 KB era recusada sem aviso e o modelo era salvo sem capa.
+  const id=el.dataset.reportCoverFile;el.value='';
+  try{
+   toast('Preparando a capa…');
+   const data=await reportCoverResize(file);
+   const input=document.querySelector('[data-report-model-cover="'+CSS.escape(id)+'"]');if(!input)throw new Error('Atualize a página e tente de novo.');
+   input.value=data;
+   await acts['report-model-save']({dataset:{modelId:id}});
+   toast('Capa salva.');
+  }catch(err){toast(err.message||'Não foi possível salvar a capa.',true);}
  }
 },true);
 
@@ -954,7 +993,7 @@ function reportModelsAdminHtml(models){
    '<td><strong>'+esc(m.type_name)+'</strong></td>'+
    '<td>'+esc(m.activity)+(m.applied_on?'<br><small>'+esc(m.applied_on)+'</small>':'')+'</td>'+
    '<td><input data-report-model-title="'+esc(m.id)+'" value="'+esc(m.title||'')+'"><textarea data-report-model-description="'+esc(m.id)+'" rows="2" placeholder="Descrição geral">'+esc(m.description||'')+'</textarea></td>'+
-   '<td><div class="report-cover-edit">'+(m.cover?'<img src="'+esc(m.cover)+'" alt="Capa">':'')+'<input data-report-model-cover="'+esc(m.id)+'" value="'+esc(m.cover||'')+'" placeholder="URL da capa ou imagem enviada"><input type="file" accept="image/*" data-report-cover-file="'+esc(m.id)+'"></div></td>'+
+   '<td>'+reportCoverEditHtml(m)+'</td>'+
    '<td>'+Number(m.assignments||0)+'</td>'+
    '<td><label class="check"><input type="checkbox" data-report-model-active="'+esc(m.id)+'"'+(m.active?' checked':'')+'> Ativo</label></td>'+
    '<td><div class="actions report-model-actions"><button type="button" class="secondary" data-act="report-model-save" data-model-id="'+esc(m.id)+'">Salvar</button><button type="button" class="secondary danger" data-act="report-model-delete-open" data-model-id="'+esc(m.id)+'" data-model-title="'+esc(m.title||m.activity||'Relatório')+'">Excluir</button></div></td>'+

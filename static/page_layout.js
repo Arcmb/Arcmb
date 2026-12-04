@@ -19,9 +19,13 @@
   diagnosis:'Observações pessoais',checks:'Verificações',password:'Minha senha',accounts:'Alunos',exams:'Mapa de questões',
   'result-import':'Importar resultados','result-export':'Exportar resultados','result-model':'Modelo de resultados','report-admin':'Cadastro de relatórios',
   data:'Dados e backup',settings:'Configurações'};
- let saved=null,loading=false,draft=null,draftKey='',busy=false;
+ let saved=null,loading=false,draft=null,draftKey='',busy=false,ui={};
+ // v3.32.0: tamanho dos cartões de relatório para todos (padrão: médio, capa 3x4).
+ function applyUi(){document.documentElement.dataset.reportSize=ui['report-size']||'medium';}
 
- const isManager=()=>typeof ME!=='undefined'&&ME&&['master','coordenador'].includes(ME.role);
+ // Na "visão do aluno" o ME vira o aluno; quem está usando continua sendo da gestão (svRealUser).
+ function realUser(){try{if(typeof ME!=='undefined'&&ME&&ME._studentView&&typeof svRealUser==='function')return svRealUser();}catch(_){}return typeof ME!=='undefined'?ME:null;}
+ const isManager=()=>{const u=realUser();return !!(u&&['master','coordenador'].includes(u.role));};
  const editing=()=>{try{return isManager()&&localStorage.getItem(EDIT_KEY)==='1';}catch(_){return false;}};
  const slug=t=>String(t||'').normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[0-9]+/g,'').replace(/[^a-z]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50);
  // Telas do aluno: o próprio aluno, ou a gestão vendo a conta de um aluno.
@@ -100,10 +104,10 @@
   if(!el){el=document.createElement('section');el.id='layout-bar';el.className='layout-bar';el.setAttribute('role','region');el.setAttribute('aria-label','Organização da página');document.body.appendChild(el);}
   if(el.dataset.html!==html){el.innerHTML=html;el.dataset.html=html;}
  }
- async function load(force){
+ async function loadLayouts(force){
   if(loading||(saved&&!force))return;
   loading=true;
-  try{saved=(await api('/api/layout')).layouts||{};}catch(_){saved=saved||{};}
+  try{const r=await api('/api/layout');saved=r.layouts||{};ui=r.ui||{};applyUi();}catch(_){saved=saved||{};}
   finally{loading=false;schedule();}
  }
 
@@ -159,19 +163,37 @@
  // --- Aba Configurações ---
  window.settingsView=function(){
   if(!isManager())return head('Configurações','Área reservada à coordenação e ao Master.');
-  if(!saved)load();
+  if(!saved)loadLayouts();
   const on=editing();
   const list=Object.keys(saved||{}).sort().map(k=>{const [page,who]=k.split(':');return `<li><span><strong>${esc(PAGE_NAMES[page]||page)}</strong> · ${who==='aluno'?'telas do aluno':'telas da gestão'}</span>${button('Restaurar padrão','layout-reset-key','secondary',`data-key="${esc(k)}"`)}</li>`;}).join('');
   return head('Configurações','Ajustes do site para a coordenação e o Master.')+
    `<section class="card settings-layout"><h2>Organizar páginas</h2><p>Com esta opção ligada, cada página mostra controles para <strong>arrastar os blocos</strong>, mudar a ordem (↑ ↓) e a <strong>largura</strong> (inteira, 2/3, 1/2 ou 1/3). Depois de arrumar, clique em <strong>Salvar para todos</strong>: o layout passa a valer para todos que abrem aquela página.</p>`+
-   `<ul class="settings-notes"><li>As telas do aluno e as da gestão têm layouts separados. Para arrumar as telas do aluno, abra a conta de um aluno em Alunos e organize por lá.</li><li>No celular a ordem vale, mas os blocos ocupam a largura toda.</li><li>O conteúdo dos blocos não muda; só a posição e a largura.</li></ul>`+
+   `<ul class="settings-notes"><li>As telas do aluno e as da gestão têm layouts separados. Use os botões abaixo para abrir cada versão já com a organização ligada.</li><li>No celular a ordem vale, mas os blocos ocupam a largura toda.</li><li>O conteúdo dos blocos não muda; só a posição e a largura.</li></ul>`+
    `<label class="settings-switch"><input type="checkbox" id="layout-edit-toggle" ${on?'checked':''}> Organizar páginas (só neste navegador)</label>`+
-   `<h3>Páginas com layout salvo</h3>${list?`<ul class="settings-saved">${list}</ul>`:'<p class="micro">Nenhuma página com layout próprio ainda. Todas usam o layout padrão.</p>'}</section>`;
+   `<div class="actions settings-open">${button('Organizar telas do aluno','layout-open-student','primary')}${button('Organizar telas da gestão','layout-open-management','secondary')}</div>`+
+   `<p class="micro">"Organizar telas do aluno" abre a versão que o aluno vê, usando a conta de um aluno como exemplo. Nada muda nos dados dele; só a posição e a largura dos blocos, para todos os alunos.</p>`+
+   `<h3>Páginas com layout salvo</h3>${list?`<ul class="settings-saved">${list}</ul>`:'<p class="micro">Nenhuma página com layout próprio ainda. Todas usam o layout padrão.</p>'}</section>`+
+   `<section class="card settings-reports"><h2>Tamanho dos relatórios</h2><p>Tamanho dos cartões em <strong>Meus relatórios</strong> para todos os alunos. O médio usa capa no formato 3x4.</p><fieldset class="settings-report-size"><legend class="sr-only">Tamanho dos relatórios</legend>${[['small','Pequeno'],['medium','Médio (3x4)'],['large','Grande']].map(([v,l])=>`<label><input type="radio" name="report-size" value="${v}" ${(ui['report-size']||'medium')===v?'checked':''}> ${l}</label>`).join('')}</fieldset></section>`;
+ };
+ function turnOn(){try{localStorage.setItem(EDIT_KEY,'1');}catch(_){}draft=null;draftKey='';}
+ acts['layout-open-management']=async()=>{turnOn();view='home';render();window.scrollTo(0,0);toast('Organizando as telas da gestão. Salve cada página com "Salvar para todos".');};
+ acts['layout-open-student']=async()=>{
+  if(typeof refreshAccounts==='function'){try{await refreshAccounts();}catch(_){}}
+  const list=(typeof accounts!=='undefined'&&Array.isArray(accounts)?accounts:[]).filter(a=>['aluno','user'].includes(a.role)&&a.active!==0&&a.active!==false);
+  const sample=list.find(a=>a.registeredForYear!==false)||list[0];
+  if(!sample)throw new Error('Cadastre um aluno para poder organizar as telas do aluno.');
+  turnOn();target=sample.id;view='home';await window.load();window.scrollTo(0,0);
+  toast('Organizando as telas do aluno (exemplo: '+sample.name+'). Use o menu para ir às outras páginas do aluno.');
  };
  acts['layout-reset-key']=async el=>{
   const key=el.dataset.key;if(!key||!confirm('Voltar esta página ao layout padrão para todos?'))return;
   const r=await api('/api/layout/reset',{key});saved=r.layouts||{};render();toast('Página de volta ao layout padrão.');
  };
+ document.addEventListener('change',async e=>{
+  if(e.target?.name!=='report-size')return;
+  const r=await api('/api/layout/ui',{name:'report-size',value:e.target.value});ui=r.ui||{};applyUi();
+  toast('Tamanho dos relatórios salvo para todos.');
+ });
  document.addEventListener('change',e=>{
   if(e.target?.id!=='layout-edit-toggle')return;
   try{if(e.target.checked)localStorage.setItem(EDIT_KEY,'1');else localStorage.removeItem(EDIT_KEY);}catch(_){}
@@ -181,7 +203,7 @@
 
  // Reaplica sempre que a página muda.
  let pending=false;
- function schedule(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;if(typeof ME!=='undefined'&&ME&&!saved)load();apply();});}
+ function schedule(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;if(typeof ME!=='undefined'&&ME&&!saved)loadLayouts();apply();});}
  function start(){
   const main=document.getElementById('main');if(!main)return;
   new MutationObserver(list=>{if(list.some(m=>m.target===main))schedule();}).observe(main,{childList:true});

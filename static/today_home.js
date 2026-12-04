@@ -75,8 +75,8 @@
    out=out.replace(/<div class="stats">(?:<div class="stat">[\s\S]*?<\/div>){4}<\/div>/,'');
   }
   const block=todayHtml();
-  const marker=out.indexOf('<div class="stats">')>=0?'<div class="stats">':'';
-  if(marker)return out.replace(marker,block+marker);
+  // Sempre logo depois do cabeçalho da página (v3.32.0: antes ia para o primeiro "stats", que podia
+  // estar dentro do cartão "Média do ano anterior").
   // Logo depois do cabeçalho da página: <div class="page-head"><div>…</div><div class="actions">…</div></div>
   const start=out.indexOf('<div class="page-head">'),actions=start>=0?out.indexOf('<div class="actions">',start):-1;
   const end=actions>=0?out.indexOf('</div></div>',actions):-1;

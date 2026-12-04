@@ -493,3 +493,43 @@ details.rt-settings[open]>summary::before{content:'▾'}
  .layout-bar{bottom:8px;padding:10px}
 }
 .layout-editing>.management-dashboard>.layout-tools{left:12px;right:auto}
+
+/* === v3.32.0: relatórios em formato de figurinha (3x4). Médio é o padrão; "Grande" mantém o cartão antigo. === */
+html:not([data-report-size="large"]) .report-paper-grid{grid-template-columns:repeat(auto-fill,minmax(140px,150px))!important;gap:14px!important}
+html:not([data-report-size="large"]) .student-report-card.report-paper-card{isolation:isolate;justify-content:flex-end!important;aspect-ratio:3/4;max-width:150px!important;padding:6px!important;border-radius:10px!important;border:1px solid #e2cfd4!important;box-shadow:0 4px 12px rgba(74,35,43,.12)!important;transition:transform .15s ease,box-shadow .15s ease}
+html:not([data-report-size="large"]) .student-report-card.report-paper-card:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(74,35,43,.18)!important}
+html:not([data-report-size="large"]) .student-report-card.report-paper-card:focus-within{outline:3px solid #ad4a58;outline-offset:2px}
+html:not([data-report-size="large"]) .report-paper-card:before{display:none}
+html:not([data-report-size="large"]) .report-paper-cover-wrap{position:absolute;inset:6px;z-index:-1;border-radius:6px;border:0}
+html:not([data-report-size="large"]) .report-paper-cover{width:100%!important;height:100%!important;aspect-ratio:auto!important;object-fit:cover!important}
+html:not([data-report-size="large"]) .report-paper-placeholder{justify-content:flex-start!important;padding-top:22%;gap:.4rem}
+html:not([data-report-size="large"]) .report-paper-placeholder-mark{width:44px;height:44px;font-size:1.05rem}
+html:not([data-report-size="large"]) .report-paper-placeholder span{font-size:12px;letter-spacing:.08em}
+html:not([data-report-size="large"]) .report-paper-info{position:static;margin-top:auto;min-height:0;padding:7px 8px 6px;border-radius:0 0 6px 6px;background:linear-gradient(180deg,rgba(122,47,59,.92),rgba(96,33,45,.97));color:#fff}
+html:not([data-report-size="large"]) .report-paper-type,html:not([data-report-size="large"]) .report-paper-activity,html:not([data-report-size="large"]) .report-paper-description{display:none}
+html:not([data-report-size="large"]) .report-paper-title{font-size:13px;line-height:1.25;min-height:0;margin:0!important;color:#fff;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+html:not([data-report-size="large"]) .report-paper-date{font-size:12px;color:#ffe3e8;margin:2px 0 0}
+/* A figurinha toda é o link "Abrir relatório" (o texto continua para leitores de tela). */
+html:not([data-report-size="large"]) .report-paper-open{position:absolute;inset:0;margin:0!important;padding:0!important;border-radius:10px!important;background:transparent!important;color:transparent!important;font-size:0!important;z-index:3;min-height:0}
+html:not([data-report-size="large"]) .report-paper-open:focus-visible{outline:none}
+html[data-report-size="small"] .report-paper-grid{grid-template-columns:repeat(auto-fill,minmax(108px,118px))!important;gap:10px!important}
+html[data-report-size="small"] .student-report-card.report-paper-card{max-width:118px!important}
+html[data-report-size="small"] .report-paper-placeholder-mark{width:34px;height:34px;font-size:.9rem}
+html[data-report-size="small"] .report-paper-placeholder span{display:none}
+html[data-report-size="small"] .report-paper-title{font-size:12px}
+html[data-report-size="small"] .report-paper-date{display:none}
+@media (max-width:700px){
+ html:not([data-report-size="large"]) .report-paper-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))!important}
+ html:not([data-report-size="large"]) .student-report-card.report-paper-card{max-width:none!important}
+ html[data-report-size="small"] .report-paper-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))!important}
+}
+.settings-report-size{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 4px;border:0;padding:0}
+.settings-report-size label{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer;font-weight:600}
+.settings-report-size input{width:20px;height:20px}
+.settings-open{margin:0 0 6px}
+/* v3.32.0: edição da capa do modelo de relatório */
+.report-cover-edit{display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:150px}
+.report-cover-edit img,.report-cover-empty{width:84px;aspect-ratio:3/4;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.report-cover-empty{display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted);background:#faf6f7}
+.report-cover-pick{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;border-radius:10px;font-weight:600;cursor:pointer}
+.report-cover-pick:focus-within{outline:3px solid #ad4a58;outline-offset:2px}

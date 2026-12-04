@@ -3918,8 +3918,10 @@ def _reports_save_model(app,c,user,data):
     description=F.text(data.get('description'),1000)
     cover=F.text(data.get('cover'),800000)
     active=1 if data.get('active',True) else 0
-    if cover and not (cover.startswith('http://') or cover.startswith('https://') or cover.startswith('data:image/')):
-        raise ValueError('A capa deve ser uma URL http(s) ou uma imagem enviada pelo formulário.')
+    # v3.32.0: links externos não aparecem (a política de segurança só mostra imagens do site),
+    # então a capa precisa ser uma imagem enviada.
+    if cover and not cover.startswith('data:image/'):
+        raise ValueError('Use "Escolher imagem" para a capa. Links externos não aparecem para os alunos por segurança.')
     stamp=P.now().isoformat()
     app.db.execute(c,'UPDATE hmay_report_models SET title=?,description=?,cover=?,active=?,updated_at=? WHERE id=?',
         (title or 'Relatório',description,cover,active,stamp,model_id))
