@@ -350,6 +350,15 @@ def action(p,op,data):
     elif op=='routine_table':
         from routine_entries import save_table
         return save_table(p,data)
+    elif op=='week_agenda':
+        from routine_entries import save_week_agenda
+        return save_week_agenda(p,data)
+    elif op=='course_goals':
+        from first_access import save_course_goals
+        return save_course_goals(p,data)
+    elif op=='first_week':
+        from first_access import apply_first_week
+        return apply_first_week(p,data)
     elif op=='routine':
         p['settings'].update(data['settings']);p['availability']=data['availability']
     elif op in ('subject','fixed','exception'):

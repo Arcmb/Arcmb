@@ -8,7 +8,7 @@ let fails=0;const check=(label,cond,extra='')=>{console.log((cond?'OK  ':'FALHA 
 async function login(u,p){await send('Network.clearBrowserCookies');await send('Page.navigate',{url:'http://127.0.0.1:8765/login'});await sleep(1500);await ev(`document.querySelector('[name=username]').value='${u}';document.querySelector('[name=password]').value='${p}';document.querySelector('form').submit()`);await sleep(3500);await ev(`document.querySelectorAll('dialog[open],.guide-overlay,.use-guide').forEach(x=>x.remove?.());1`);}
 const nav=()=>ev(`[...document.querySelectorAll('#nav button')].map(b=>b.textContent.replace(/^\\d+/,'').trim()).join(' | ')`);
 const search=async q=>{await ev(`{const i=document.querySelector('#account-search');i.focus();i.value=${JSON.stringify(q)};i.dispatchEvent(new Event('input',{bubbles:true}));}1`);await sleep(300);await ev(`document.querySelector('.account-search-result').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));1`);await sleep(2500);};
-const HIDDEN=['Mapeamento objetivo','Observações pessoais','Rotina e horários','Disciplinas e metas','Conteúdos estudados','Quadro semanal','Revisões','Verificações'];
+const HIDDEN=['Mapeamento objetivo','Rotina e horários','Disciplinas e metas','Conteúdos estudados','Quadro semanal','Revisões','Verificações'];
 const none=n=>HIDDEN.every(h=>!n.split(' | ').includes(h));const all=n=>HIDDEN.every(h=>n.split(' | ').includes(h));
 for(const [u,p] of [['arcmb','TEST_master_13579'],['laise','TEST_coord_1234']]){
  await login(u,p);let n=await nav();

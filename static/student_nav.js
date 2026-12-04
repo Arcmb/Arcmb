@@ -5,7 +5,7 @@
 (function(){
  if(typeof renderNav!=='function')return;
  const DAILY=['home','calendar','review-table','reviews','performance','reports'];
- const PROFILE=['routine','subjects','contents','mapping','diagnosis','checks','data','password'];
+ const PROFILE=['routine','subjects','contents','mapping','checks','data','password'];
  const baseNav=renderNav;
  renderNav=function(){
   baseNav.apply(this,arguments);

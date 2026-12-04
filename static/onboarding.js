@@ -1,12 +1,19 @@
 "use strict";
-// === PRIMEIRO ACESSO GUIADO V3.14.0 ===
+// === PRIMEIRO ACESSO GUIADO V3.14.0 · agenda semanal V3.33.0 · cursos, assuntos e hábitos V3.34.0 ===
 // Para o aluno no próprio usuário, enquanto não informou nenhum horário livre e não concluiu este passo a passo.
-const OB_DAYS=[[6,'Dom'],[0,'Seg'],[1,'Ter'],[2,'Qua'],[3,'Qui'],[4,'Sex'],[5,'Sáb']];
-const OB_PERIODS=[['m','Manhã','08:00','12:00',240],['t','Tarde','14:00','18:00',240],['n','Noite','19:00','22:30',210]];
-const OB_GOALS=['Medicina','Engenharias','Direito','Saúde (outros cursos)','Exatas e tecnologia','Humanas','Ainda estou decidindo'];
+// Passos: boas-vindas → objetivo (cursos UFPA/UEPA) → "Vamos montar sua semana": horários, dificuldade (1 a 5),
+// assuntos (dos simulados ou da série anterior) → jeito de estudar → semana pronta.
 const OB_ENERGY=[['manha','Manhã','Rendo melhor cedo'],['tarde','Tarde','Depois do almoço'],['noite','Noite','Quando a casa acalma'],['qualquer','Tanto faz','Me adapto']];
 const OB_DISC=['Matemática','Física','Química','Biologia','Português','Literatura','Redação','História','Geografia','Filosofia','Sociologia','Inglês','Espanhol'];
-const ob={open:false,step:0,goal:'',goalOther:'',energy:'',slots:new Set(),hard:new Set(),busy:false,error:''};
+const OB_LEVELS=['','Muito fácil','Fácil','Moderada','Difícil','Muito difícil'];
+const OB_LEVEL_HELP=['','Entendo o conteúdo e resolvo exercícios com autonomia.','Tenho poucas dúvidas e geralmente consigo avançar sozinho.','Entendo parte do conteúdo e preciso de mais prática e revisão.','Tenho dúvidas frequentes e preciso retomar vários conceitos.','Tenho dificuldade com os conceitos básicos e preciso de mais tempo e orientação.'];
+const OB_HABITS=[
+ ['focus','Por quanto tempo você costuma manter o foco?',[['15','Até 15 minutos'],['25','Cerca de 25 minutos'],['40','Cerca de 40 minutos'],['60','1 hora ou mais']]],
+ ['review','Como você revisa o que estudou?',[['reread','Releio o caderno ou o livro'],['exercises','Faço exercícios'],['recall','Respondo perguntas sem consultar'],['none','Quase não reviso']]],
+ ['hard','Em que etapa você sente mais dificuldade?',[['start','Começar a estudar'],['remember','Lembrar do conteúdo depois'],['apply','Aplicar a teoria nos exercícios'],['constancy','Manter a constância']]]
+];
+const OB={WELCOME:0,GOAL:1,TIME:2,HARD:3,TOPICS:4,HABITS:5,DONE:6};
+const ob={open:false,step:0,courses:null,energy:'',agenda:null,hard:new Map(),topics:null,marks:new Map(),grade:'',habits:{},nextWeek:'',result:null,busy:false,error:''};
 function obKey(v){return String(v||'').normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();}
 function obEligible(){
  try{
@@ -18,101 +25,173 @@ function obEligible(){
   return sessionStorage.getItem('qi:onboarding:later:'+ME.id)!=='1';
  }catch(_){return false;}
 }
-function obMinutes(){let t=0;ob.slots.forEach(k=>{const p=OB_PERIODS.find(x=>x[0]===k.split(':')[1]);if(p)t+=p[4];});return t;}
+function obAgenda(){if(!ob.agenda)ob.agenda=window.qiAgenda?qiAgenda.fromSettings(P.settings):{entries:[],schoolConfig:null};return ob.agenda;}
+function obCourses(){if(!ob.courses)ob.courses=window.qiCourses?qiCourses.fromSettings(P.settings):{choices:[],deciding:false,query:''};return ob.courses;}
+function obMinutes(){return window.qiAgenda?qiAgenda.freeMinutes(obAgenda().entries):0;}
 function obHours(min){const h=Math.floor(min/60),m=min%60;return h+'h'+(m?String(m).padStart(2,'0'):'');}
 function obName(){return String((typeof P!=='undefined'&&P&&P.name)||ME.name||'').split(' ')[0];}
+function obWeekLabel(n,text){return `<p class="ob-step-label">Vamos montar sua semana · ${n} de 4 · ${text}</p>`;}
 function obStepWelcome(){
- return `<div class="ob-hero"><div class="ob-badge">Primeiro acesso</div><h1>Oi, ${esc(obName())}!</h1><p>Em uns 2 minutos o seu cronograma fica pronto. É só tocar nas opções.</p></div>
- <div class="ob-perks"><div class="ob-perk"><span class="ob-ico">🗓️</span><strong>Semana montada</strong><small>Os estudos encaixados nos horários que você tem.</small></div>
- <div class="ob-perk"><span class="ob-ico">🔁</span><strong>Revisões na hora certa</strong><small>O que você estudou volta antes de ser esquecido.</small></div>
- <div class="ob-perk"><span class="ob-ico">🎯</span><strong>Foco nos seus erros</strong><small>Os simulados mostram onde vale a pena insistir.</small></div></div>`;
+ return `<div class="ob-hero"><div class="ob-badge">Primeiro acesso</div><h1>Oi, ${esc(obName())}!</h1><p>Em poucos minutos o seu cronograma fica pronto. É só tocar nas opções.</p></div>
+ <div class="ob-perks"><div class="ob-perk"><span class="ob-ico">🎓</span><strong>Seu curso em vista</strong><small>As notas de corte das suas opções na UFPA e na UEPA.</small></div>
+ <div class="ob-perk"><span class="ob-ico">🗓️</span><strong>Semana montada</strong><small>Os estudos encaixados nos horários que você tem.</small></div>
+ <div class="ob-perk"><span class="ob-ico">🎯</span><strong>Foco no que falta</strong><small>Os assuntos que você ainda não domina vêm primeiro.</small></div></div>`;
 }
 function obStepGoal(){
- return `<h2>Qual é o seu objetivo?</h2><p class="ob-sub">Ajuda a dar sentido à rotina. Dá para mudar depois.</p>
- <div class="ob-chips">${OB_GOALS.map(g=>`<button type="button" class="ob-chip ${ob.goal===g?'on':''}" data-act="ob-goal" data-v="${esc(g)}">${esc(g)}</button>`).join('')}</div>
- <label class="ob-other">Ou escreva o curso<input type="text" maxlength="80" data-ob="goalOther" value="${esc(ob.goalOther)}" placeholder="Ex.: Arquitetura na UFPE"></label>
+ const picker=window.qiCourses?qiCourses.pickerHtml(obCourses()):'';
+ return `<h2>Qual é o seu objetivo?</h2><p class="ob-sub">Escolha até 3 opções de curso e a modalidade de cada uma. Dá para mudar depois em <strong>Meus cursos</strong>, na Visão geral.</p>
+ ${picker}
  <h2 class="ob-mt">Quando você rende mais?</h2>
  <div class="ob-cards">${OB_ENERGY.map(([k,l,s])=>`<button type="button" class="ob-card ${ob.energy===k?'on':''}" data-act="ob-energy" data-v="${k}"><strong>${l}</strong><small>${s}</small></button>`).join('')}</div>`;
 }
 function obStepTime(){
- const total=obMinutes();
- return `<h2>Quando você tem tempo livre para estudar?</h2><p class="ob-sub">Toque nos períodos livres da sua semana, fora da escola e de outros compromissos.</p>
- <div class="ob-grid" role="grid"><div></div>${OB_DAYS.map(([,l])=>`<div class="ob-day">${l}</div>`).join('')}
- ${OB_PERIODS.map(([k,l,a,b])=>`<div class="ob-period">${l}<small>${a}–${b}</small></div>${OB_DAYS.map(([d,dl])=>{const id=d+':'+k,on=ob.slots.has(id);return `<button type="button" class="ob-slot ${on?'on':''}" data-act="ob-slot" data-v="${id}" aria-pressed="${on}" aria-label="${dl} ${l}">${on?'✓':''}</button>`;}).join('')}`).join('')}</div>
- <div class="ob-quick"><button type="button" class="ob-link" data-act="ob-preset" data-v="noites">Noites de segunda a sexta</button><button type="button" class="ob-link" data-act="ob-preset" data-v="tardes">Tardes de segunda a sexta</button><button type="button" class="ob-link" data-act="ob-preset" data-v="limpar">Limpar</button></div>
- <div class="ob-total ${total?'on':''}">${total?`<strong>${obHours(total)}</strong> livres por semana`:'Nenhum período marcado ainda'}</div>`;
+ return `${obWeekLabel(1,'Horários')}<h2>Como é a sua semana?</h2><p class="ob-sub">Comece pelo <strong>horário da escola</strong>. Depois toque nos espaços vazios para marcar outros <strong>compromissos</strong> e os horários <strong>livres para estudar</strong>. Os estudos e as revisões vão para os horários livres.</p>
+ ${window.qiAgenda?qiAgenda.markup():'<p class="ob-error">Não foi possível abrir a agenda. Recarregue a página.</p>'}`;
+}
+function obHardList(){
+ const own=(P.subjects||[]).filter(s=>s.kind==='study').map(s=>s.name);
+ const school=window.qiAgenda?qiAgenda.schoolSubjects(obAgenda()):[];
+ const seen=new Set();
+ return [...school,...OB_DISC,...own].filter(n=>{const k=obKey(n);if(!k||seen.has(k))return false;seen.add(k);return true;});
 }
 function obStepHard(){
- const own=(P.subjects||[]).filter(s=>s.kind==='study').map(s=>s.name);
- const list=[...new Set([...OB_DISC,...own])];
- return `<h2>Em quais disciplinas você sente mais dificuldade?</h2><p class="ob-sub">Escolha até 5. Elas ganham mais espaço na semana. Os simulados importados pela escola vão ajustando isso com o tempo.</p>
- <div class="ob-chips">${list.map(n=>`<button type="button" class="ob-chip ${ob.hard.has(n)?'on':''}" data-act="ob-hard" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
- <p class="ob-count">${ob.hard.size} de 5</p>`;
+ const list=obHardList();
+ return `${obWeekLabel(2,'Dificuldade')}<h2>Como você se sente em cada disciplina?</h2><p class="ob-sub">Dê uma nota de <strong>1 a 5</strong> para quantas quiser. As mais difíceis ganham mais espaço na semana.</p>
+ <details class="ob-scale" open><summary>O que significa cada nota</summary><ol class="ob-scale-list">${[1,2,3,4,5].map(v=>`<li><strong>${v} — ${OB_LEVELS[v]}</strong><span>${OB_LEVEL_HELP[v]}</span></li>`).join('')}</ol></details>
+ <div class="ob-levels" role="list">${list.map(n=>{const lv=ob.hard.get(n)||0;return `<div class="ob-level-row ${lv?'on':''}" role="listitem"><div><strong>${esc(n)}</strong><small>${lv?esc(lv+' — '+OB_LEVELS[lv]+': '+OB_LEVEL_HELP[lv]):'Sem nota'}</small></div>
+  <div class="ob-level-btns" role="group" aria-label="Nota de dificuldade em ${esc(n)}">${[1,2,3,4,5].map(v=>`<button type="button" class="ob-lv ${lv===v?'on':''}" data-act="ob-level" data-v="${esc(n)}" data-lv="${v}" aria-pressed="${lv===v}" aria-label="${esc(n)}: nota ${v}, ${OB_LEVELS[v]}" title="${v} — ${OB_LEVELS[v]}">${v}</button>`).join('')}</div></div>`;}).join('')}</div>
+ <div class="ob-level-tools"><button type="button" class="ob-link" data-act="ob-level-all">Dar nota 3 às que faltam</button><button type="button" class="ob-link" data-act="ob-level-clear">Limpar</button></div>
+ <p class="ob-count">${ob.hard.size} de ${list.length} com nota</p>`;
+}
+// ---------- assuntos ----------
+function obTopicKey(d,t){return d+'|'+t;}
+async function obLoadTopics(){
+ ob.topics={loading:true};obRender();
+ try{const d=await api('/api/first-access/topics',{user:target,grade:ob.grade});ob.topics=d;}
+ catch(e){ob.topics={error:e.message||'Não foi possível carregar os assuntos.'};}
+ obRender();
+}
+function obLevelOf(name){let lv=0;ob.hard.forEach((v,k)=>{if(obKey(k)===obKey(name))lv=v;});return lv;}
+function obSortedDisciplines(list){return list.slice().sort((a,b)=>obLevelOf(b.name)-obLevelOf(a.name)||a.name.localeCompare(b.name,'pt-BR'));}
+function obStepTopics(){
+ const t=ob.topics,head=obWeekLabel(3,'Assuntos');
+ if(!t)return head+'<p>Carregando…</p>';
+ if(t.loading)return head+'<h2>Quais assuntos precisam de atenção?</h2><p class="ob-sub">Carregando os assuntos…</p>';
+ if(t.error)return head+`<h2>Quais assuntos precisam de atenção?</h2><p class="ob-error">${esc(t.error)}</p><button type="button" class="ob-link" data-act="ob-topics-retry">Tentar de novo</button>`;
+ if(t.source==='exams'){
+  const wrongTotal=t.disciplines.reduce((n,d)=>n+d.topics.filter(x=>x.wrong).length,0);
+  return `${head}<h2>Quais assuntos você já estudou?</h2><p class="ob-sub">Estes são os assuntos das questões dos seus simulados do QI. Marque <strong>Já estudei</strong> ou <strong>Ainda não estudei</strong>. ${wrongTotal?`Os ${wrongTotal} assuntos com <span class="ob-wrong-mark">erro</span> vêm primeiro: mesmo já estudados, merecem revisão.`:''}</p>
+  <div class="ob-topics">${obSortedDisciplines(t.disciplines).map((d,i)=>{const done=d.topics.filter(x=>ob.marks.has(obTopicKey(d.name,x.title))).length;
+   return `<details class="ob-topic-group" ${i<2?'open':''}><summary><strong>${esc(d.name)}</strong><span>${done} de ${d.topics.length} marcados${d.topics.some(x=>x.wrong)?` · ${d.topics.filter(x=>x.wrong).length} com erro`:''}</span></summary>
+   <ul>${d.topics.map(x=>{const k=obTopicKey(d.name,x.title),m=ob.marks.get(k);return `<li class="ob-topic ${x.wrong?'has-error':''}"><div><strong>${esc(x.title)}</strong>${x.wrong?`<span class="ob-wrong-mark">Errou ${x.wrong} de ${x.asked} ${x.asked>1?'questões':'questão'}</span>`:`<small>${x.asked} ${x.asked>1?'questões':'questão'}, sem erro</small>`}</div>
+    <div class="ob-topic-btns" role="group" aria-label="${esc(x.title)}"><button type="button" class="ob-tp ${m==='studied'?'on':''}" data-act="ob-topic" data-k="${esc(k)}" data-s="studied" aria-pressed="${m==='studied'}">Já estudei</button><button type="button" class="ob-tp ${m==='not_studied'?'on':''}" data-act="ob-topic" data-k="${esc(k)}" data-s="not_studied" aria-pressed="${m==='not_studied'}">Ainda não estudei</button></div></li>`;}).join('')}</ul></details>`;}).join('')}</div>`;
+ }
+ const grades=(t.grades||[]).map(g=>`<button type="button" class="ob-chip ${ob.grade===g.id?'on':''}" data-act="ob-grade" data-v="${esc(g.id)}">${esc(g.label)}</button>`).join('');
+ const list=ob.grade&&t.grade===ob.grade?`<p class="ob-sub ob-mt">Conteúdos do <strong>${esc(t.previousLabel)}</strong>. Toque nos assuntos em que você teve dificuldade: eles entram como revisão inicial.</p>
+  <div class="ob-topics">${obSortedDisciplines(t.disciplines).map((d,i)=>{const n=d.topics.filter(x=>ob.marks.has(obTopicKey(d.name,x.title))).length;return `<details class="ob-topic-group" ${i<3?'open':''}><summary><strong>${esc(d.name)}</strong><span>${n?n+' marcado(s)':'Nenhum marcado'}</span></summary>
+  <div class="ob-chips">${d.topics.map(x=>{const k=obTopicKey(d.name,x.title),on=ob.marks.has(k);return `<button type="button" class="ob-chip ${on?'on':''}" data-act="ob-topic" data-k="${esc(k)}" data-s="difficult" aria-pressed="${on}">${esc(x.title)}</button>`;}).join('')}</div></details>`;}).join('')}</div>`:'';
+ return `${head}<h2>Em qual série você está atualmente?</h2><p class="ob-sub">Ainda não há resultados de simulados na sua conta. Com a série, mostramos os conteúdos da série anterior para você apontar onde teve dificuldade.</p><div class="ob-chips">${grades}</div>${list}`;
+}
+function obStepHabits(){
+ const tips=typeof window.qiStudyTips==='function'?window.qiStudyTips(ob.habits):[];
+ return `<p class="ob-step-label">Seu jeito de estudar</p><h2>Como você costuma estudar?</h2><p class="ob-sub">Três perguntas rápidas. Com as respostas, sugerimos técnicas de estudo. Usar ou não é escolha sua.</p>
+ ${OB_HABITS.map(([k,q,opts])=>`<fieldset class="ob-habit"><legend>${q}</legend><div class="ob-chips">${opts.map(([v,l])=>`<button type="button" class="ob-chip ${ob.habits[k]===v?'on':''}" data-act="ob-habit" data-k="${k}" data-v="${v}" aria-pressed="${ob.habits[k]===v}">${l}</button>`).join('')}</div></fieldset>`).join('')}
+ ${tips.length?`<div class="ob-tips"><h3>Sugestões para você</h3>${tips.map(t=>`<div class="ob-tip"><strong>${esc(t.title)}</strong><p>${esc(t.why)}</p><p class="ob-tip-ex"><b>Exemplo:</b> ${esc(t.example)}</p></div>`).join('')}<p class="micro">Elas ficam em <strong>Técnicas de estudo</strong>, na Visão geral, para consultar quando quiser.</p></div>`:''}`;
 }
 function obStepDone(){
- const total=obMinutes();
- return `<div class="ob-hero ob-done"><div class="ob-burst" aria-hidden="true">${Array.from({length:14},(_,i)=>`<i data-i="${i}"></i>`).join('')}</div><h1>Tudo pronto!</h1>
- <p>${total?`${obHours(total)} livres por semana`:'Horários a definir'}${ob.hard.size?' · foco em '+esc([...ob.hard].join(', ')):''}.</p></div>
- <ul class="ob-next"><li><strong>Quadro semanal:</strong> sua semana já montada. Marque o que fizer.</li><li><strong>Revisões:</strong> o que precisa voltar e quando.</li><li><strong>Mapeamento objetivo:</strong> quando puder, responda em 5 minutos para afinar o plano.</li></ul>`;
+ const total=obMinutes(),r=ob.result||{};
+ return `<div class="ob-hero ob-done"><div class="ob-burst" aria-hidden="true">${Array.from({length:14},(_,i)=>`<i data-i="${i}"></i>`).join('')}</div><p class="ob-badge">Vamos montar sua semana · 4 de 4</p><h1>Sua semana está pronta!</h1>
+ <p>${total?`${obHours(total)} livres por semana`:'Horários a definir'}${obFocus().length?' · foco em '+esc(obFocus().join(', ')):''}.</p></div>
+ ${ob.nextWeek?`<p class="ob-total on">Esta semana não tem mais horários livres pela frente, então já montamos a <strong>semana que começa na segunda-feira, ${esc(ob.nextWeek)}</strong>.</p>`:''}
+ <ul class="ob-next"><li><strong>Quadro semanal:</strong> ${r.sessions?`${r.sessions} bloco(s) de estudo e revisão já distribuídos nos seus horários livres.`:'seus horários já aparecem lá.'}${r.reviews?` ${r.reviews} revisão(ões) de assuntos marcados.`:''}${r.studies?` ${r.studies} assunto(s) novo(s) para estudar.`:''}</li>
+ <li><strong>Editar horários:</strong> na Visão geral e no Quadro semanal, quando a rotina mudar.</li><li><strong>Técnicas de estudo e Meus cursos:</strong> na Visão geral.</li></ul>`;
 }
-const OB_STEPS=[obStepWelcome,obStepGoal,obStepTime,obStepHard,obStepDone];
-function obCanNext(){if(ob.step===2)return ob.slots.size>0;return true;}
+function obFocus(){return [...ob.hard].filter(([,lv])=>lv>=4).sort((a,b)=>b[1]-a[1]).map(([n])=>n);}
+const OB_STEPS=[obStepWelcome,obStepGoal,obStepTime,obStepHard,obStepTopics,obStepHabits,obStepDone];
+function obCanNext(){if(ob.step===OB.TIME)return obMinutes()>0;return true;}
 function obRender(){
  let box=document.getElementById('ob-overlay');
- if(!ob.open){if(box)box.remove();document.body.classList.remove('ob-lock');return;}
+ if(!ob.open){if(box)box.remove();document.body.classList.remove('ob-lock');if(window.qiCourses)qiCourses.bind(null,()=>{});return;}
  if(!box){box=document.createElement('div');box.id='ob-overlay';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Primeiro acesso');document.body.appendChild(box);document.body.classList.add('ob-lock');}
  const last=OB_STEPS.length-1,s=ob.step;
- const nextLabel=s===0?'Vamos lá':s===3?'Montar meu cronograma':s===last?'Ver minha semana':'Continuar';
- box.innerHTML=`<div class="ob-panel">
+ const nextLabel=s===OB.WELCOME?'Vamos lá':s===OB.HABITS?'Montar minha semana':s===last?'Ver minha semana':'Continuar';
+ const scrollBox=box.querySelector('.ob-panel'),keep=scrollBox&&Number(scrollBox.dataset.step)===s?scrollBox.scrollTop:0;
+ box.innerHTML=`<div class="ob-panel ${s===OB.TIME?'ob-wide':''}" data-step="${s}">
   <div class="ob-progress" aria-hidden="true"><span data-w="${Math.round(100*s/last)}"></span></div>
   <div class="ob-body" data-step="${s}">${OB_STEPS[s]()}</div>
   ${ob.error?`<p class="ob-error" role="alert">${esc(ob.error)}</p>`:''}
   <div class="ob-actions">${s>0&&s<last?'<button type="button" class="ob-back" data-act="ob-back">Voltar</button>':s===0?'<button type="button" class="ob-back" data-act="ob-later">Fazer depois</button>':'<span></span>'}
-  ${s===3?'<button type="button" class="ob-back" data-act="ob-skip-hard">Pular</button>':''}
-  <button type="button" class="ob-next" data-act="ob-next" ${obCanNext()&&!ob.busy?'':'disabled'}>${ob.busy?'Salvando…':nextLabel}</button></div></div>`;
+  <button type="button" class="ob-next" data-act="ob-next" ${obCanNext()&&!ob.busy?'':'disabled'}>${ob.busy?'Montando…':nextLabel}</button></div></div>`;
+ const panel=box.querySelector('.ob-panel');if(keep)panel.scrollTop=keep;
  box.querySelectorAll('[data-w]').forEach(e=>{e.style.width=e.dataset.w+'%';});
  box.querySelectorAll('.ob-burst i').forEach(e=>{e.style.setProperty('--i',e.dataset.i);});
- const focus=box.querySelector('.ob-next');if(focus&&!ob.busy)focus.focus({preventScroll:true});
+ if(s===OB.GOAL&&window.qiCourses){qiCourses.bind(obCourses(),obRender);qiCourses.whenLoaded(()=>{if(ob.open&&ob.step===OB.GOAL&&!box.querySelector('.cg-picker'))obRender();});}
+ if(s===OB.TIME&&window.qiAgenda)qiAgenda.attach(obAgenda(),min=>{const n=box.querySelector('.ob-next');if(n){n.disabled=!min||ob.busy;n.title=min?'':'Marque pelo menos um horário livre para estudar';}});
+ if(!keep){const focus=box.querySelector(s===OB.TIME?'.ag-school-open':'.ob-next');if(focus&&!ob.busy)focus.focus({preventScroll:true});}
 }
 async function obCall(op,data){const r=await api('/api/action',{user:target,version:S.version,op,data});S=r;P=r.profile;return r;}
+function obPlanned(from,to){return (P.sessions||[]).filter(x=>x.status==='planned'&&x.date>=from&&x.date<=to).length;}
+function obDayMonth(iso){const [y,m,d]=String(iso).split('-');return d+'/'+m;}
+function obTopicsPayload(){
+ const out=[],t=ob.topics;if(!t||!t.disciplines)return out;
+ t.disciplines.forEach(d=>d.topics.forEach(x=>{const m=ob.marks.get(obTopicKey(d.name,x.title));if(!m)return;
+  out.push({discipline:d.name,title:x.title,topic:x.topic||'',state:m,wrong:x.wrong||0,contentId:x.contentId||''});}));
+ return out;
+}
 async function obFinish(){
  ob.busy=true;ob.error='';obRender();
  try{
-  const goal=ob.goalOther.trim()||ob.goal;
-  const availability=[0,1,2,3,4,5,6].map(d=>{const ranges=OB_PERIODS.filter(([k])=>ob.slots.has(d+':'+k)).map(([,,a,b])=>({start:a,end:b}));return {day:d,status:ranges.length?'available':'unavailable',ranges};});
-  const settings={...P.settings,onboardedAt:new Date().toISOString().slice(0,10),onboardingGoal:goal.slice(0,80)};
+  if(window.qiCourses)await obCall('course_goals',qiCourses.payload(obCourses()));
+  const settings={};
   if(ob.energy)settings.preferred=ob.energy;
-  const total=obMinutes();
-  if(total&&settings.weeklyGoal>Math.round(total*0.8))settings.weeklyGoal=Math.max(60,Math.round(total*0.8/10)*10);
-  await obCall('routine',{settings,availability});
-  for(const name of ob.hard){
-   const old=(P.subjects||[]).find(s=>obKey(s.name)===obKey(name));
-   if(old)await obCall('subject',{id:old.id,difficulty:4,importance:Math.max(4,Number(old.importance)||3),active:true});
-   else await obCall('subject',{name,kind:'study',action:'Estudar e praticar',weeklyMin:120,difficulty:4,importance:4,examDate:'',active:true});
+  const total=obMinutes(),current=Number(P.settings&&P.settings.weeklyGoal)||0;
+  if(total&&current>Math.round(total*0.8))settings.weeklyGoal=Math.max(60,Math.round(total*0.8/10)*10);
+  // A agenda vira disponibilidade (blocos livres) e compromissos semanais (escola e outros compromissos).
+  await obCall('week_agenda',{...qiAgenda.payload(obAgenda()),settings});
+  const topics=obTopicsPayload();
+  await obCall('first_week',{levels:Object.fromEntries(ob.hard),topics,habits:ob.habits,grade:ob.grade,finish:true});
+  ob.nextWeek='';
+  const result={reviews:topics.filter(x=>x.state!=='not_studied'&&(x.state==='difficult'||x.wrong)).length,studies:topics.filter(x=>x.state==='not_studied').length,sessions:0};
+  if((P.subjects||[]).some(s=>s.active&&s.kind==='study')&&typeof weekOf==='function'){
+   const thisWeek=weekOf(S.serverDate);
+   try{await obCall('generate',{week:thisWeek});}catch(_){/* a semana pode ser gerada depois no Quadro semanal */}
+   result.sessions=obPlanned(S.serverDate,add(thisWeek,6));
+   // Sem horário livre pela frente nesta semana (ex.: primeiro acesso numa sexta à noite): já monta a próxima.
+   if(!result.sessions){
+    const next=add(thisWeek,7);
+    try{await obCall('generate',{week:next});result.sessions=obPlanned(next,add(next,6));if(result.sessions){week=next;ob.nextWeek=obDayMonth(add(next,1));}}catch(_){}
+   }
   }
-  if((P.subjects||[]).some(s=>s.active&&s.kind==='study')){
-   try{await obCall('generate',{week:typeof weekOf==='function'?weekOf(S.serverDate):undefined});}catch(_){/* a semana pode ser gerada depois no Quadro semanal */}
-  }
-  ob.step=OB_STEPS.length-1;
+  ob.result=result;
+  try{if(typeof loadCalendar==='function')await loadCalendar();}catch(_){}
+  ob.step=OB.DONE;
  }catch(e){ob.error=(e&&e.message)||'Não foi possível salvar. Tente de novo.';}
  finally{ob.busy=false;obRender();}
 }
-acts['ob-goal']=el=>{ob.goal=ob.goal===el.dataset.v?'':el.dataset.v;obRender();};
 acts['ob-energy']=el=>{ob.energy=el.dataset.v;obRender();};
-acts['ob-slot']=el=>{const v=el.dataset.v;ob.slots.has(v)?ob.slots.delete(v):ob.slots.add(v);obRender();};
-acts['ob-preset']=el=>{const v=el.dataset.v;if(v==='limpar')ob.slots.clear();else{const k=v==='noites'?'n':'t';[0,1,2,3,4].forEach(d=>ob.slots.add(d+':'+k));}obRender();};
-acts['ob-hard']=el=>{const v=el.dataset.v;if(ob.hard.has(v))ob.hard.delete(v);else if(ob.hard.size<5)ob.hard.add(v);obRender();};
+function obKeepScroll(fn,sel){const box=document.querySelector('#ob-overlay '+sel),top=box?box.scrollTop:0;fn();obRender();const again=document.querySelector('#ob-overlay '+sel);if(again)again.scrollTop=top;}
+acts['ob-level']=el=>obKeepScroll(()=>{const n=el.dataset.v,lv=Number(el.dataset.lv);if(ob.hard.get(n)===lv)ob.hard.delete(n);else ob.hard.set(n,lv);},'.ob-levels');
+acts['ob-level-all']=()=>obKeepScroll(()=>{obHardList().forEach(n=>{if(!ob.hard.has(n))ob.hard.set(n,3);});},'.ob-levels');
+acts['ob-level-clear']=()=>obKeepScroll(()=>ob.hard.clear(),'.ob-levels');
+acts['ob-topic']=el=>{
+ const k=el.dataset.k,s=el.dataset.s,open=[...document.querySelectorAll('#ob-overlay .ob-topic-group')].map(d=>d.open),box=document.querySelector('#ob-overlay .ob-topics'),top=box?box.scrollTop:0;
+ if(ob.marks.get(k)===s)ob.marks.delete(k);else ob.marks.set(k,s);
+ obRender();document.querySelectorAll('#ob-overlay .ob-topic-group').forEach((d,i)=>{if(i<open.length)d.open=open[i];});
+ const again=document.querySelector('#ob-overlay .ob-topics');if(again)again.scrollTop=top;
+};
+acts['ob-grade']=el=>{if(ob.grade===el.dataset.v)return;ob.grade=el.dataset.v;ob.marks.clear();obLoadTopics();};
+acts['ob-topics-retry']=()=>obLoadTopics();
+acts['ob-habit']=el=>{const k=el.dataset.k,v=el.dataset.v;if(ob.habits[k]===v)delete ob.habits[k];else ob.habits[k]=v;obRender();};
 acts['ob-back']=()=>{ob.error='';ob.step=Math.max(0,ob.step-1);obRender();};
 acts['ob-later']=()=>{try{sessionStorage.setItem('qi:onboarding:later:'+ME.id,'1');}catch(_){}ob.open=false;obRender();};
-acts['ob-skip-hard']=async()=>{ob.hard.clear();await obFinish();};
 acts['ob-next']=async()=>{
  if(ob.busy||!obCanNext())return;
- if(ob.step===3)return obFinish();
- if(ob.step===OB_STEPS.length-1){ob.open=false;obRender();view=(P.sessions||[]).length?'calendar':'home';render();return;}
- ob.error='';ob.step++;obRender();
+ if(ob.step===OB.HABITS)return obFinish();
+ if(ob.step===OB.DONE){ob.open=false;obRender();view='calendar';try{if(typeof loadCalendar==='function')await loadCalendar();}catch(_){}render();return;}
+ ob.error='';ob.step++;
+ if(ob.step===OB.TOPICS&&!ob.topics)return obLoadTopics();
+ obRender();
 };
-document.addEventListener('input',e=>{if(e.target&&e.target.dataset&&e.target.dataset.ob==='goalOther'){ob.goalOther=e.target.value;if(ob.goalOther)ob.goal='';
- document.querySelectorAll('#ob-overlay .ob-chip[data-act="ob-goal"]').forEach(b=>b.classList.remove('on'));}});
 document.addEventListener('keydown',e=>{if(ob.open&&e.key==='Escape'&&ob.step===0)acts['ob-later']();});
 // O guia rápido de cada aba espera o primeiro acesso terminar, para não abrir duas janelas ao mesmo tempo.
 window.qiOnboardingPending=()=>ob.open||obEligible();
