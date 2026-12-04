@@ -448,3 +448,14 @@ details.mp-card[open]>summary{margin-bottom:10px}
  table.stack-table td:first-child{font-weight:700}
  .table-wrap:has(> table.stack-table){overflow:visible}
 }
+
+/* === v3.29.0: menu do aluno em grupos === */
+.nav-group{margin:16px 12px 6px;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#ffd9df}
+.nav-group:first-child{margin-top:4px}
+details.rt-settings{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px;background:#fffafb}
+details.rt-settings>summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:center}
+details.rt-settings[open]>summary{margin-bottom:10px}
+details.rt-settings>summary{list-style:none;gap:6px}
+details.rt-settings>summary::-webkit-details-marker{display:none}
+details.rt-settings>summary::before{content:'▸';color:#ad4a58}
+details.rt-settings[open]>summary::before{content:'▾'}

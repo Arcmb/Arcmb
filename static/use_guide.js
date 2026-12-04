@@ -43,11 +43,13 @@
  function managerOwn(){const u=me();return !!(u&&!u._studentView&&['master','coordenador'].includes(u.role));}
  function learnerId(){try{return String(typeof target!=='undefined'&&target?target:'self');}catch(_){return 'self';}}
  function autoOffKey(){const u=me();return 'meucronograma:tutorial:auto-off:'+(u?u.id:'');}
+ // v3.29.0: abre sozinho só no primeiro acesso; depois, só pelo botão "? Ajuda".
+ function firstDoneKey(){const u=me();return 'meucronograma:tutorial:first-done:'+(u?u.id:'');}
  function autoTutorialAllowed(){
   try{
    if(typeof window.qiOnboardingPending==='function'&&window.qiOnboardingPending())return false;
    const u=me();if(!u||u._studentView||!['aluno','user','especial'].includes(u.role))return false;
-   return localStorage.getItem(autoOffKey())!=='1';
+   return localStorage.getItem(autoOffKey())!=='1'&&localStorage.getItem(firstDoneKey())!=='1';
   }catch(_){return false;}
  }
  function storageKey(key){return `meucronograma:tutorial:${VERSION}:${learnerId()}:${key}`;}
@@ -79,7 +81,7 @@
   overlay.querySelector('#qg-steps').innerHTML=steps.map(s=>`<li>${escText(s)}</li>`).join('');
   const never=overlay.querySelector('#qg-never');never.checked=false;
   const u=me();overlay.querySelector('.qg-never').hidden=!(u&&!u._studentView&&['aluno','user','especial'].includes(u.role));
-  const finish=()=>{markSeen(info.key);if(never.checked){try{localStorage.setItem(autoOffKey(),'1');}catch(_){}}overlay.classList.remove('open');document.removeEventListener('keydown',onKey);};
+  const finish=()=>{markSeen(info.key);try{localStorage.setItem(firstDoneKey(),'1');}catch(_){}if(never.checked){try{localStorage.setItem(autoOffKey(),'1');}catch(_){}}overlay.classList.remove('open');document.removeEventListener('keydown',onKey);};
   const onKey=e=>{if(e.key==='Escape')finish();};
   overlay.querySelector('#qg-ok').onclick=finish;overlay.querySelector('.qg-close').onclick=finish;
   overlay.onclick=e=>{if(e.target===overlay)finish();};
@@ -91,7 +93,7 @@
   const tabs=navButtons().map(tabInfo);
   main.innerHTML=`<div class="page-head use-guide-page-head"><div><p class="eyebrow">AJUDA</p><h1>Guia de Uso</h1><p>Uma explicação curta de cada aba. Toque em "Ver dica" para abrir.</p></div></div><section class="card"><div class="qg-grid">${tabs.map(x=>`<article class="qg-card"><div><h3>${escText(x.label)}</h3><p>${escText(stepsFor(x)[0])}</p></div><button type="button" class="secondary" data-guide-open="${escText(x.key)}" data-guide-label="${escText(x.label)}">Ver dica</button></article>`).join('')}</div>${managerOwn()?'':'<p class="micro">As dicas abrem sozinhas na primeira visita a cada aba. Para voltar a vê-las sozinhas, use o botão abaixo.</p><button type="button" class="secondary" data-guide-reset="1">Voltar a abrir dicas sozinhas</button>'}</section>`;
   main.querySelectorAll('[data-guide-open]').forEach(btn=>btn.addEventListener('click',()=>openTutorial({key:btn.dataset.guideOpen,label:btn.dataset.guideLabel},true)));
-  const reset=main.querySelector('[data-guide-reset]');if(reset)reset.addEventListener('click',()=>{try{localStorage.removeItem(autoOffKey());Object.keys(localStorage).filter(k=>k.startsWith(`meucronograma:tutorial:${VERSION}:${learnerId()}:`)).forEach(k=>localStorage.removeItem(k));}catch(_){}if(typeof toast==='function')toast('As dicas voltam a abrir na primeira visita a cada aba.');});
+  const reset=main.querySelector('[data-guide-reset]');if(reset)reset.addEventListener('click',()=>{try{localStorage.removeItem(autoOffKey());localStorage.removeItem(firstDoneKey());Object.keys(localStorage).filter(k=>k.startsWith(`meucronograma:tutorial:${VERSION}:${learnerId()}:`)).forEach(k=>localStorage.removeItem(k));}catch(_){}if(typeof toast==='function')toast('As dicas voltam a abrir na primeira visita a cada aba.');});
  }
  function installGuideTab(){
   const root=navRoot();if(!root)return false;

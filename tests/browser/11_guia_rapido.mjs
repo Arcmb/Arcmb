@@ -26,13 +26,15 @@ await ev(`document.querySelector('#qg-ok').click();1`);await sleep(400);
 check('Entendi fecha',!(await open()));
 await search('Ana');await sleep(2500);await go('Observações pessoais');
 check('Gestão vendo aluno: dica não abre sozinha',!(await open()));
-// Aluno: abre sozinha uma vez por aba, com texto do aluno
+// Aluno: v3.29.0 — abre sozinha só no primeiro acesso; nas outras abas, pelo "? Ajuda"
 await login('ana.souza','TEST_aluno_1234');await sleep(1500);
-check('Aluno: dica abre na Visão geral',await open());
+check('Aluno: dica abre no primeiro acesso',await open());
 check('Aluno: texto do aluno',/resumo da sua semana/i.test(await steps()),await steps());
 await ev(`document.querySelector('#qg-ok').click();1`);await sleep(400);
 await go('Observações pessoais');await sleep(600);
-check('Aluno: dica da aba Observações',(await title())==='Observações pessoais'&&/suas palavras/.test(await steps()),await title()+' · '+await steps());
+check('Aluno: outra aba não abre sozinha',!(await open()));
+await ev(`document.querySelector('.use-guide-context').click();1`);await sleep(600);
+check('Aluno: "? Ajuda" mostra a dica da aba Observações',(await title())==='Observações pessoais'&&/suas palavras/.test(await steps()),await title()+' · '+await steps());
 await shot('guia-aluno');
 await ev(`document.querySelector('#qg-never').click();document.querySelector('#qg-ok').click();1`);await sleep(400);
 await go('Rotina e horários');await sleep(800);

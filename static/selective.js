@@ -16,7 +16,7 @@ function mappingRows(prefix,d,draft){
 }
 function readMapping(prefix,fallback){const els=$$('[data-map-'+prefix+']');return els.length?Object.fromEntries(els.map(e=>[e.getAttribute('data-map-'+prefix),e.value.trim()])):fallback;}
 const originalPerformanceView=performanceView;
-performanceView=function(){let h=originalPerformanceView();h=h.replace('Baixar modelo CSV','Escolher campos e gerar modelo').replace('Conferir arquivo','Selecionar campos / conferir').replace('Resultados por atividade e disciplina, sem lista fixa de matérias.','Importação seletiva de notas, disciplinas, habilidades e respostas por questão.');return h;};
+performanceView=function(){let h=originalPerformanceView();h=h.replace('Baixar modelo CSV','Escolher campos e gerar modelo').replace('Conferir arquivo','Selecionar campos / conferir').replace('Resultados por atividade e disciplina, sem lista fixa de matérias.',typeof manages==='function'&&manages()?'Importação seletiva de notas, disciplinas, habilidades e respostas por questão.':'Seus simulados, acertos por área e evolução.');return h;};
 const originalPayload=performancePayload;
 performancePayload=function(){
  const p=originalPayload();return {...p,columnMapping:readMapping('perf',perfDraft.columnMapping),skillArea:document.querySelector('[name=perf-skill-area]')?.value??perfDraft.skillArea??'',examId:document.querySelector('[name=perf-exam]')?.value??perfDraft.examId??'',sheet:document.querySelector('[name=perf-source-sheet]')?.value||p.sheet};
