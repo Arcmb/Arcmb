@@ -19,7 +19,7 @@ function svSync(){
  if(account&&['aluno','user','especial'].includes(account.role)){
   svOwner=owner;
   ME={...owner,id:account.id,name:account.name,username:account.username,role:account.role==='especial'?'especial':'aluno',must_change:0,_studentView:true};
-  if(['password','accounts','exams','result-model','result-import','result-export','report-admin'].includes(view))view='home';
+  if(['password','accounts','exams','result-model','result-import','result-export','report-admin','settings'].includes(view))view='home';
  }else if(svActive()){
   ME=svOwner;svOwner=null;
  }
