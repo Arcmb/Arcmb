@@ -6,9 +6,7 @@
 (function(){
 const DAYS=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 const AREAS={'Linguagens':['Português','Literatura','Artes','Educação Física','Redação'],'Ciências Humanas':['História','Geografia','Filosofia','Sociologia'],'Ciências da Natureza':['Química','Física','Biologia'],'Matemática':['Matemática']};
-const STANDARD=['Português','Matemática','História','Geografia','Ciências','Biologia','Física','Química','Inglês','Educação Física','Artes','Redação','Filosofia','Sociologia','Outra atividade','Literatura'];
 const skey=n=>String(n??'').trim().normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
-const STD_KEYS=STANDARD.map(skey);
 const toMin=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m;};
 const at=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 const $=id=>document.getElementById(id);
@@ -19,12 +17,10 @@ function openIntervals(start,end,blocks){
 }
 function hoursText(min){const h=Math.floor(min/60),m=min%60;return h?h+'h'+(m?' '+m+'min':''):m+'min';}
 function freeMinutes(entries){return (entries||[]).filter(e=>e.kind==='free'&&!e.school).reduce((s,e)=>s+toMin(e.end)-toMin(e.start),0);}
+// v3.37.0: cor da área (discipline_colors.js); cada professor da mesma disciplina usa um tom um pouco mais forte.
 function colorLesson(node,subject,teacher){
- const k=skey(subject);
- if(!k){node.style.removeProperty('background-color');node.style.removeProperty('border-left-color');return;}
- const i=STD_KEYS.indexOf(k),hash=Array.from(k).reduce((v,c)=>(v*31+c.charCodeAt(0))>>>0,0);
- const hue=i>=0?Math.round(i*137.5+10)%360:hash%360,tone=teacher===1?94:70+((teacher-2)*53%101)/5;
- node.style.backgroundColor='hsl('+hue+' 68% '+tone+'%)';node.style.borderLeftColor='hsl('+hue+' 50% 43%)';
+ if(!skey(subject)||typeof window.qiAreaColor!=='function'){node.style.removeProperty('background-color');node.style.removeProperty('border-left-color');return;}
+ const c=window.qiAreaColor(subject,teacher);node.style.backgroundColor=c.color;node.style.borderLeftColor=c.edge;
 }
 
 let st={entries:[],schoolConfig:null},notify=()=>{},editing=null;
@@ -32,7 +28,7 @@ let st={entries:[],schoolConfig:null},notify=()=>{},editing=null;
 function markup(){
  return `<div class="ag">
  <div class="ag-toolbar"><button type="button" class="ag-school-open" id="ag-school-open">Cadastrar horário escolar</button>
- <div class="ag-legend"><span class="free">Livre para estudo</span><span>Compromisso</span><span class="school">Escola</span></div></div>
+ <div class="ag-legend"><span class="free">Livre para estudo</span><span>Compromisso</span><span class="lc">Linguagens</span><span class="ch">Humanas</span><span class="cn">Natureza</span><span class="mt">Matemática</span><span class="school">Aula sem disciplina</span></div></div>
  <p class="ag-help" id="ag-help">Toque no cruzamento do dia com o horário para marcar um compromisso ou um horário livre. Role para ver outros horários e dias.</p>
  <div class="ag-scroll" aria-label="Agenda semanal" aria-describedby="ag-help" tabindex="0"><div class="ag-week" id="ag-week"></div></div>
  <div class="ag-footer"><div><strong id="ag-total" aria-live="polite"></strong><small>Só entram os blocos marcados como <b>livres para estudo</b>.</small></div>
@@ -70,19 +66,23 @@ function render(){
    b.classList.toggle('recess',Boolean(entry.school&&entry.break));
    const s=toMin(entry.start),dur=toMin(entry.end)-s;
    b.style.top=s/1440*100+'%';b.style.height=dur/1440*100+'%';
-   b.classList.toggle('short',dur<38);
+   b.classList.toggle('short',dur<28);b.classList.toggle('tall',dur>=55);
    b.dataset.entry=index+'-'+entry.start;
    const time=document.createElement('small');time.textContent=entry.start+'–'+entry.end;
    const type=entry.school?'Horário escolar':entry.kind==='free'?'Livre para estudo':'Compromisso';
    const title=document.createElement('span');title.textContent=entry.activity||type;
+   let who='';
    if(entry.school&&!entry.break&&entry.activity){
     colorLesson(b,entry.activity,entry.teacher??1);
-    if(entry.teacherName)title.textContent+=' · '+[entry.teacherName,entry.front].filter(Boolean).join(' · ');
-    else if(entry.teacherCount>1)title.textContent+=' · Prof. '+(entry.teacher??1);
+    if(entry.teacherName)who=[entry.teacherName,entry.front].filter(Boolean).join(' · ');
+    else if(entry.teacherCount>1)who='Prof. '+(entry.teacher??1);
    }
-   b.append(title,time);
-   b.setAttribute('aria-label','Editar '+time.textContent+', '+type+', '+title.textContent);
-   b.title=time.textContent+' · '+title.textContent;
+   b.append(title);
+   if(who&&dur>=40){const prof=document.createElement('small');prof.className='ag-prof';prof.textContent=who;b.append(prof);}
+   b.append(time);
+   const full=title.textContent+(who?' · '+who:'');
+   b.setAttribute('aria-label','Editar '+time.textContent+', '+type+', '+full);
+   b.title=time.textContent+' · '+full;
    b.addEventListener('click',()=>entry.school?openSchool(true):openEditor(index,entry));
    col.append(b);
   });

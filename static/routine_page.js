@@ -110,7 +110,12 @@ function freeItems(fixed){
   if(!a||a.status!=='available'||(typeof S!=='undefined'&&S&&S.serverDate&&d<S.serverDate))continue; // dias que já passaram não mostram tempo livre
   const busy=[...fixed.filter(x=>x.date===d),...(P.sessions||[]).filter(x=>x.date===d&&x.status!=='missed')].map(x=>[Number(x.start),Number(x.end)]);
   subtract((a.ranges||[]).map(r=>[toMin(r.start),toMin(r.end)]),busy).filter(([s,e])=>e-s>=15)
-   .forEach(([s,e],k)=>out.push({id:'free-'+d+'-'+k,kind:'fixed',date:d,start:s,end:e,title:FREE_TITLE,status:'planned'}));
+   .forEach(([s,e],k)=>{
+    const item={id:'free-'+d+'-'+k,kind:'fixed',date:d,status:'planned'};
+    if(typeof mode!=='undefined'&&mode==='list'){out.push({...item,start:s,end:e,title:FREE_TITLE});return;}
+    // Na grade, um pedaço por hora: o primeiro leva o horário inteiro; os outros são a continuação.
+    for(let a=s;a<e;){const b=Math.min(e,(Math.floor(a/60)+1)*60);out.push({...item,id:item.id+'-'+a,start:a,end:b,title:a===s?FREE_TITLE+'|'+hm(s)+'–'+hm(e):FREE_TITLE+'|+'});a=b;}
+   });
  }
  return out;
 }
@@ -121,7 +126,7 @@ if(typeof calendarView==='function'){
   const saved=calendar;let html;
   calendar=saved.concat(freeItems(saved));
   try{html=prevCalendar.apply(this,arguments);}finally{calendar=saved;}
-  html=html.replace(/<div class="grid-event fixed">([^<]*)<br>Livre para estudo<\/div>/g,'<div class="grid-event free-time">$1<br>'+FREE_TITLE+'</div>')
+  html=html.replace(/<div class="grid-event fixed">[^<]*<br>Livre para estudo\|([^<]*)<\/div>/g,(_,range)=>range==='+'?'<div class="grid-event free-time cont" aria-hidden="true"></div>':'<div class="grid-event free-time">'+range+'<br>'+FREE_TITLE+'</div>')
    .replace(/<div class="item fixed-row">(<div class="time">(?:(?!<\/div>).)*<\/div><div class="item-main"><strong>Livre para estudo<\/strong>)/g,'<div class="item free-row">$1');
   const legend='<p class="cal-legend" aria-label="Legenda"><span class="lg fixed">Compromisso</span><span class="lg free">Livre para estudo</span><span class="lg study">Estudo</span><span class="lg review">Revisão</span><span class="lg done">Concluído</span></p>';
   html=html.replace(/(<button[^>]*data-act="generate"[^>]*>[^<]*<\/button>)/,'$1'+button('Editar horários','agenda-open','secondary'));
@@ -129,4 +134,65 @@ if(typeof calendarView==='function'){
   return html;
  };
 }
+
+// ---------- "Quero revisar um conteúdo" nas páginas de Revisões (v3.36.1) ----------
+const REVIEW_VIEWS=['reviews','review-table'];
+function reviewButton(){
+ if(typeof view==='undefined'||!REVIEW_VIEWS.includes(view)||!P)return;
+ const main=document.getElementById('main');if(!main||main.querySelector('.rv-add'))return;
+ const head=main.querySelector('.page-head');if(!head)return;
+ let actions=head.querySelector('.actions');
+ if(!actions){actions=document.createElement('div');actions.className='actions';head.appendChild(actions);}
+ const b=document.createElement('button');b.type='button';b.className='primary rv-add';b.dataset.act='review-request';b.textContent='Quero revisar um conteúdo';
+ actions.prepend(b);
+}
+function reviewDialog(){
+ let d=document.getElementById('rv-dialog');
+ if(d)return d;
+ d=document.createElement('dialog');d.id='rv-dialog';d.className='ag-dialog rv-dialog';d.setAttribute('aria-labelledby','rv-title');
+ document.body.appendChild(d);
+ d.addEventListener('input',e=>e.stopPropagation());
+ return d;
+}
+acts['review-request']=()=>{
+ const d=reviewDialog(),subjects=(P.subjects||[]).filter(x=>x.active&&x.kind==='study').map(x=>x.name).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const today=S.serverDate,tomorrow=add(today,1);
+ d.innerHTML=`<h2 id="rv-title">Quero revisar um conteúdo</h2><p class="micro">O conteúdo entra nas suas revisões na data escolhida, com teoria e exercícios, e segue o ritmo das revisões (depois de 1, 7 e 30 dias).</p>
+ <form id="rv-form" class="ag-form">
+ <label>Disciplina<select name="discipline">${subjects.map(n=>`<option>${esc(n)}</option>`).join('')}<option value="__other">Outra disciplina…</option></select></label>
+ <label class="rv-other" hidden>Nome da disciplina<input name="other" maxlength="150" placeholder="Ex.: Espanhol"></label>
+ <label>Conteúdo<input name="title" required maxlength="300" placeholder="Ex.: Equilíbrio químico"></label>
+ <fieldset class="rv-when"><legend>Quando revisar?</legend>
+ <label><input type="radio" name="when" value="${today}" checked> Hoje</label><label><input type="radio" name="when" value="${tomorrow}"> Amanhã</label>
+ <label><input type="radio" name="when" value="pick"> Escolher data <input type="date" name="date" min="${today}" value="${tomorrow}"></label></fieldset>
+ <label class="rv-check"><input type="checkbox" name="schedule" checked> Colocar no Quadro semanal agora</label>
+ <p class="ag-error" id="rv-error" role="alert" hidden></p>
+ <div class="ag-actions"><button type="button" id="rv-cancel">Cancelar</button><button class="ag-primary" id="rv-save">Incluir revisão</button></div></form>`;
+ const f=d.querySelector('#rv-form'),other=d.querySelector('.rv-other');
+ if(!subjects.length){f.discipline.value='__other';other.hidden=false;}
+ f.discipline.addEventListener('change',()=>{other.hidden=f.discipline.value!=='__other';if(!other.hidden)f.other.focus();});
+ d.querySelector('#rv-cancel').addEventListener('click',()=>d.close());
+ f.addEventListener('submit',async ev=>{
+  ev.preventDefault();ev.stopPropagation();
+  const err=d.querySelector('#rv-error'),btn=d.querySelector('#rv-save');err.hidden=true;
+  const discipline=f.discipline.value==='__other'?f.other.value.trim():f.discipline.value,title=f.title.value.trim();
+  const when=f.when.value==='pick'?f.date.value:f.when.value;
+  if(!discipline){err.textContent='Informe a disciplina.';err.hidden=false;return;}
+  btn.disabled=true;btn.textContent='Incluindo…';
+  try{
+   let r=await api('/api/action',{user:target,version:S.version,op:'review_request',data:{discipline,title,date:when}});S=r;P=r.profile;
+   if(f.schedule.checked&&typeof weekOf==='function'){
+    const wk=weekOf(when);
+    try{r=await api('/api/action',{user:target,version:S.version,op:'generate',data:{week:wk}});S=r;P=r.profile;}catch(_){}
+    try{if(typeof loadCalendar==='function')await loadCalendar();}catch(_){}
+   }
+   d.close();render();
+   const [y,m,dd]=when.split('-');toast(`Revisão de ${title} marcada para ${when===today?'hoje':dd+'/'+m}.`);
+  }catch(e){err.textContent=e.message||'Não foi possível incluir.';err.hidden=false;btn.disabled=false;btn.textContent='Incluir revisão';}
+ },true);
+ d.showModal();f.title.focus();
+};
+if(typeof render==='function'){const baseRv=render;render=function(){const out=baseRv.apply(this,arguments);setTimeout(reviewButton,0);return out;};}
+new MutationObserver(()=>{clearTimeout(window.__rvBtn);window.__rvBtn=setTimeout(reviewButton,60);}).observe(document.documentElement,{childList:true,subtree:true});
+
 })();

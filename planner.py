@@ -381,6 +381,9 @@ def action(p,op,data):
     elif op=='first_week':
         from first_access import apply_first_week
         return apply_first_week(p,data)
+    elif op=='review_request':
+        from first_access import add_review
+        return add_review(p,data)
     elif op=='routine':
         p['settings'].update(data['settings']);p['availability']=data['availability']
     elif op in ('subject','fixed','exception'):

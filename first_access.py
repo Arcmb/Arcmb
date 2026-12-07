@@ -422,3 +422,39 @@ def apply_first_week(p, data):
         p['planMeta']['dirty'] = True
     P.audit(p, 'first_week', f"Primeiro acesso: {counts['reviews']} revisão(ões) e {counts['studies']} estudo(s) marcados.")
     return P.validate(p)
+
+
+# ---------- "Quero revisar um conteúdo" (v3.36.1) ----------
+def add_review(p, data):
+    """O aluno pede a revisão de um conteúdo: vira revisão na data escolhida (hoje por padrão)."""
+    if not isinstance(data, dict):
+        raise ValueError('Dados inválidos.')
+    discipline, title = _text(data.get('discipline'), 150), _text(data.get('title'), 300)
+    if not discipline or not title:
+        raise ValueError('Informe a disciplina e o conteúdo que você quer revisar.')
+    when = str(data.get('date') or P.today())
+    P.date(when)
+    if when < P.today():
+        raise ValueError('Escolha hoje ou uma data futura para a revisão.')
+    if when > P.add(P.today(), 90):
+        raise ValueError('Escolha uma data nos próximos 90 dias.')
+    subject = _subject(p, discipline)
+    s = p.get('settings', {})
+    try:
+        review_min = max(10, min(180, int(s.get('reviewMin', 20))))
+    except Exception:
+        review_min = 20
+    key = _norm(title)
+    item = next((x for x in p['contents'] if isinstance(x, dict) and x.get('subjectId') == subject['id'] and _norm(x.get('title')) == key), None)
+    if item:
+        if item.get('status') != 'studied':
+            item.update(status='studied', studiedOn=P.today())
+        item.update(nextDue=when, paused=False)
+    else:
+        item = _content(p, subject, title, 'studied', review_min, int(subject.get('difficulty') or 3),
+                        'Incluído pelo aluno em "Quero revisar um conteúdo".', '', data.get('topic'))
+        item.update(nextDue=when, sourceType='student_request')
+    if p.get('planMeta'):
+        p['planMeta']['dirty'] = True
+    P.audit(p, 'review_request', f'Revisão pedida: {title} ({discipline}) para {when}.')
+    return P.validate(p)
