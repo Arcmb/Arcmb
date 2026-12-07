@@ -23,6 +23,10 @@ function colorLesson(node,subject,teacher){
  const c=window.qiAreaColor(subject,teacher);node.style.backgroundColor=c.color;node.style.borderLeftColor=c.edge;
 }
 
+// v3.38.0: tipos prontos no "Adicionar horário". "Outra" deixa o aluno escrever a atividade dele.
+const PRESETS=[['free','Livre para estudo','📖'],['Academia','Academia','🏋️'],['Deslocamento','Deslocamento','🚌'],['Almoço','Almoço','🍽️'],['Janta','Janta','🍲'],['Curso extra','Curso extra','🎓'],['Trabalho','Trabalho','💼'],['Esporte','Esporte','⚽'],['Descanso','Descanso','🛋️'],['other','Outra atividade','✏️']];
+const presetOf=e=>!e||e.kind==='free'?'free':(PRESETS.find(p=>!['free','other'].includes(p[0])&&skey(p[0])===skey(e.activity))||['other'])[0];
+const iconOf=e=>{const p=PRESETS.find(x=>x[0]===presetOf(e));return p&&p[0]!=='other'?p[2]+' ':'';};
 let st={entries:[],schoolConfig:null},notify=()=>{},editing=null;
 
 function markup(){
@@ -70,7 +74,7 @@ function render(){
    b.dataset.entry=index+'-'+entry.start;
    const time=document.createElement('small');time.textContent=entry.start+'–'+entry.end;
    const type=entry.school?'Horário escolar':entry.kind==='free'?'Livre para estudo':'Compromisso';
-   const title=document.createElement('span');title.textContent=entry.activity||type;
+   const title=document.createElement('span');title.textContent=(entry.school?'':iconOf(entry))+(entry.activity||type);
    let who='';
    if(entry.school&&!entry.break&&entry.activity){
     colorLesson(b,entry.activity,entry.teacher??1);
@@ -100,10 +104,12 @@ function dialogs(){
  holder.innerHTML=`<dialog id="ag-editor" class="ag-dialog" aria-labelledby="ag-editor-title">
  <h2 id="ag-editor-title"></h2>
  <form id="ag-entry-form" class="ag-form">
+  <fieldset class="ag-presets"><legend>O que é esse horário?</legend><div id="ag-preset-list">${PRESETS.map(([k,l,i])=>`<button type="button" data-preset="${k}" aria-pressed="false"><span aria-hidden="true">${i}</span> ${l}</button>`).join('')}</div></fieldset>
+  <input type="hidden" name="kind" value="free">
+  <label id="ag-activity-label"><span>Qual atividade?</span><input name="activity" maxlength="80" placeholder="Ex.: aula de inglês"></label>
   <label>Dia da semana<select name="day"></select></label>
   <div class="ag-times"><label>Início<input name="start" type="time" required></label><label>Fim<input name="end" type="time" required></label></div>
-  <label>Tipo<select name="kind"><option value="free">Livre para estudo</option><option value="busy">Compromisso</option></select></label>
-  <label>O que você faz nesse horário? <input name="activity" maxlength="80" placeholder="Ex.: aula de inglês"></label>
+  <fieldset class="ag-repeat" id="ag-repeat"><legend>Repetir também em (opcional)</legend><div class="ag-day-picker" id="ag-repeat-days"></div></fieldset>
   <p class="ag-error" id="ag-error" role="alert" hidden></p>
   <div class="ag-actions"><button type="button" class="ag-remove" id="ag-remove">Excluir</button><button type="button" id="ag-cancel">Cancelar</button><button class="ag-primary">Salvar horário</button></div>
  </form></dialog>
@@ -140,14 +146,21 @@ function dialogs(){
 function bindEditor(){
  const editor=$('ag-editor'),form=$('ag-entry-form'),f=form.elements,error=$('ag-error');
  DAYS.forEach((d,i)=>f.day.add(new Option(d,i)));
+ const repeat=$('ag-repeat-days');
+ DAYS.forEach((d,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=i;l.append(c,d);repeat.append(l);});
+ f.day.addEventListener('change',syncRepeat);
+ $('ag-preset-list').addEventListener('click',ev=>{const b=ev.target.closest('[data-preset]');if(b)choosePreset(b.dataset.preset,true);});
  form.addEventListener('submit',ev=>{
   ev.preventDefault();
   const entry={day:Number(f.day.value),start:f.start.value,end:f.end.value,kind:f.kind.value,activity:f.activity.value.trim()};
+  const all=[entry,...(editing?[]:[...$('ag-repeat-days').querySelectorAll('input:checked')].map(c=>Number(c.value)).filter(d=>d!==entry.day).map(day=>({...entry,day})))];
+  const clash=all.filter(n=>st.entries.some(b=>b!==editing&&b.day===n.day&&n.start<b.end&&n.end>b.start)).map(n=>DAYS[n.day].toLowerCase());
   let msg='';
   if(!entry.start||!entry.end||entry.end<=entry.start)msg='O horário de fim deve ser depois do início.';
-  else if(st.entries.some(b=>b!==editing&&b.day===entry.day&&entry.start<b.end&&entry.end>b.start))msg='Já existe um bloco nesse intervalo. Ajuste os horários para evitar sobreposição.';
+  else if(entry.kind==='busy'&&!entry.activity){msg='Escreva qual é a atividade.';f.activity.focus();}
+  else if(clash.length)msg='Já existe um bloco nesse intervalo ('+clash.join(', ')+'). Ajuste os horários para evitar sobreposição.';
   if(msg){error.textContent=msg;error.hidden=false;return;}
-  st.entries=st.entries.filter(b=>b!==editing);st.entries.push(entry);
+  st.entries=st.entries.filter(b=>b!==editing);st.entries.push(...all);
   editor.close();render();
   const node=$('ag-week')&&$('ag-week').querySelector('[data-entry="'+entry.day+'-'+entry.start+'"]');if(node)node.focus();
  });
@@ -158,13 +171,23 @@ function bindEditor(){
  });
  $('ag-cancel').addEventListener('click',()=>editor.close());
 }
+function syncRepeat(){const day=Number($('ag-entry-form').elements.day.value);$('ag-repeat-days').querySelectorAll('input').forEach(c=>{c.disabled=Number(c.value)===day;if(c.disabled)c.checked=false;});}
+function choosePreset(key,byUser){
+ const f=$('ag-entry-form').elements,label=$('ag-activity-label');
+ $('ag-preset-list').querySelectorAll('[data-preset]').forEach(b=>{const on=b.dataset.preset===key;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
+ f.kind.value=key==='free'?'free':'busy';
+ label.querySelector('span').textContent=key==='free'?'O que pretende estudar? (opcional)':'Qual atividade?';
+ f.activity.placeholder=key==='free'?'Ex.: lista de Matemática':'Ex.: aula de inglês';
+ if(byUser){f.activity.value=['free','other'].includes(key)?'':key;if(key==='other')f.activity.focus();}
+}
 function openEditor(day,entry,start='',end=''){
  dialogs();
  const form=$('ag-entry-form'),f=form.elements;
  editing=entry??null;form.reset();$('ag-error').hidden=true;$('ag-remove').hidden=!entry;
  $('ag-editor-title').textContent=entry?'Editar horário':'Adicionar horário';
- f.day.value=day;f.start.value=entry?.start??start;f.end.value=entry?.end??end;f.kind.value=entry?.kind??'free';f.activity.value=entry?.activity??'';
- $('ag-editor').showModal();f.activity.focus();
+ f.day.value=day;f.start.value=entry?.start??start;f.end.value=entry?.end??end;f.activity.value=entry?.activity??'';choosePreset(presetOf(entry),false);
+ $('ag-repeat').hidden=!!entry;syncRepeat();
+ $('ag-editor').showModal();$('ag-preset-list').querySelector('.on').focus();
 }
 function showSummary(){
  dialogs();
@@ -467,7 +490,7 @@ async function saveStandalone(){
   closeStandalone();if(typeof dirty!=='undefined')dirty=false;
   try{if(typeof loadCalendar==='function')await loadCalendar();}catch(_){}
   if(typeof toast==='function')toast('Horários salvos. O Quadro semanal foi reorganizado com os novos horários.');
-  render();
+  window.render(); // a página inteira: neste arquivo, render() sozinho redesenha só a agenda
  }catch(e){err.textContent=(e&&e.message)||'Não foi possível salvar. Tente de novo.';err.hidden=false;btn.disabled=false;btn.textContent='Salvar horários';standalone.busy=false;}
 }
 window.qiAgenda.openStandalone=openStandalone;window.qiAgenda.fromProfile=fromProfile;

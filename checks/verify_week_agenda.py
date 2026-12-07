@@ -50,6 +50,8 @@ def main():
                    'Dias específicos', 'Livre para estudo', 'Conferir horários', 'Já existe um bloco nesse intervalo', "op:'week_agenda'",
                    'openStandalone', 'Salvar horários', 'loadCalendar', "stopPropagation"):
         require(marker in js, f'Agenda marker missing: {marker}')
+    require('window.render();' in js.split('async function saveStandalone()')[1].split('window.qiAgenda.openStandalone')[0],
+            'Saving the hours redraws the whole page, not only the agenda.')
     require('style="' not in js and "style='" not in js, 'No inline style attributes (CSP).')
     web = (ROOT / 'webapp.py').read_text(encoding='utf-8')
     require("'onboarding_agenda.js':'application/javascript; charset=utf-8'" in web, 'Agenda script is served.')

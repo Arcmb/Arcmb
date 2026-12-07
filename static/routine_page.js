@@ -102,13 +102,28 @@ function subtract(ranges,blocks){
  blocks.forEach(([a,b])=>{out=out.flatMap(([s,e])=>b<=s||a>=e?[[s,e]]:[...(a>s?[[s,a]]:[]),...(b<e?[[b,e]]:[])]);});
  return out;
 }
+// v3.38.0: a pausa entre um bloco e o próximo aparece escrita, para ficar claro que um terminou e outro vai começar.
+const PAUSE='Pausa';
+function pausesOn(d,fixed){
+ const limit=Math.max(20,Number(P.settings&&P.settings.breakMin)||0);
+ const events=[...fixed.filter(x=>x.date===d&&!x.indicated).map(x=>({s:Number(x.start),e:Number(x.end),study:false})),...(P.sessions||[]).filter(x=>x.date===d&&x.status!=='missed').map(x=>({s:Number(x.start),e:Number(x.end),study:true}))].sort((a,b)=>a.s-b.s||a.e-b.e);
+ const out=[];let last=null;
+ events.forEach(ev=>{if(last&&ev.s>last.e&&ev.s-last.e<=limit&&(ev.study||last.study))out.push([last.e,ev.s]);if(!last||ev.e>=last.e)last=ev;});
+ return out;
+}
+function pauseItems(fixed){
+ if(typeof week==='undefined'||!week||!P)return [];
+ const out=[],list=typeof mode!=='undefined'&&mode==='list';
+ for(let i=0;i<7;i++){const d=add(week,i);pausesOn(d,fixed).forEach(([s,e])=>out.push({id:'pause-'+d+'-'+s,kind:'fixed',status:'planned',date:d,start:s,end:list?e:Math.min(e,(Math.floor(s/60)+1)*60),title:PAUSE+'|'+hm(s)+'–'+hm(e)}));}
+ return out;
+}
 function freeItems(fixed){
  if(typeof week==='undefined'||!week||!P||!Array.isArray(P.availability))return [];
  const out=[];
  for(let i=0;i<7;i++){
   const d=add(week,i),day=(new Date(d+'T12:00:00').getDay()+6)%7,a=P.availability.find(x=>x.day===day);
   if(!a||a.status!=='available'||(typeof S!=='undefined'&&S&&S.serverDate&&d<S.serverDate))continue; // dias que já passaram não mostram tempo livre
-  const busy=[...fixed.filter(x=>x.date===d),...(P.sessions||[]).filter(x=>x.date===d&&x.status!=='missed')].map(x=>[Number(x.start),Number(x.end)]);
+  const busy=[...pausesOn(d,fixed).map(([start,end])=>({start,end})),...fixed.filter(x=>x.date===d&&!x.indicated),...(P.sessions||[]).filter(x=>x.date===d&&x.status!=='missed')].map(x=>[Number(x.start),Number(x.end)]);
   subtract((a.ranges||[]).map(r=>[toMin(r.start),toMin(r.end)]),busy).filter(([s,e])=>e-s>=15)
    .forEach(([s,e],k)=>{
     const item={id:'free-'+d+'-'+k,kind:'fixed',date:d,status:'planned'};
@@ -124,11 +139,13 @@ if(typeof calendarView==='function'){
  calendarView=function(){
   if(typeof calendar==='undefined'||!Array.isArray(calendar)||!P)return prevCalendar.apply(this,arguments);
   const saved=calendar;let html;
-  calendar=saved.concat(freeItems(saved));
+  calendar=saved.concat(freeItems(saved),pauseItems(saved));
   try{html=prevCalendar.apply(this,arguments);}finally{calendar=saved;}
+  html=html.replace(/<div class="grid-event fixed">[^<]*<br>Pausa\|([^<]*)<\/div>/g,'<div class="grid-event pause">'+PAUSE+' · $1</div>')
+   .replace(/<div class="item fixed-row">(<div class="time">(?:(?!<\/div>).)*<\/div><div class="item-main"><strong>Pausa)\|[^<]*<\/strong>/g,'<div class="item pause-row">$1</strong>');
   html=html.replace(/<div class="grid-event fixed">[^<]*<br>Livre para estudo\|([^<]*)<\/div>/g,(_,range)=>range==='+'?'<div class="grid-event free-time cont" aria-hidden="true"></div>':'<div class="grid-event free-time">'+range+'<br>'+FREE_TITLE+'</div>')
    .replace(/<div class="item fixed-row">(<div class="time">(?:(?!<\/div>).)*<\/div><div class="item-main"><strong>Livre para estudo<\/strong>)/g,'<div class="item free-row">$1');
-  const legend='<p class="cal-legend" aria-label="Legenda"><span class="lg fixed">Compromisso</span><span class="lg free">Livre para estudo</span><span class="lg study">Estudo</span><span class="lg review">Revisão</span><span class="lg done">Concluído</span></p>';
+  const legend='<p class="cal-legend" aria-label="Legenda"><span class="lg fixed">Compromisso</span><span class="lg free">Livre para estudo</span><span class="lg pause">Pausa</span><span class="lg study">Estudo</span><span class="lg review">Revisão</span><span class="lg done">Concluído</span></p>';
   html=html.replace(/(<button[^>]*data-act="generate"[^>]*>[^<]*<\/button>)/,'$1'+button('Editar horários','agenda-open','secondary'));
   html=html.replace(/(<button[^>]*data-act="print"[^>]*>[^<]*<\/button><\/div>)/,'$1'+legend);
   return html;
