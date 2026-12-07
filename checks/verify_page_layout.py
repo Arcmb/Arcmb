@@ -65,7 +65,7 @@ def main():
                    'data-layout-move', 'data-layout-size', 'dragstart', "'management-dashboard'", 'style.order']:
         require(marker in js, f'Layout editor marker missing: {marker}')
     app_js = (ROOT / 'static' / 'app.js').read_text(encoding='utf-8')
-    require("['settings','Configurações']" in app_js and "'report-admin','settings','access','activities'].includes(x[0])||manages()" in app_js, 'Configurações tab only for management.')
+    require("['settings','Configurações']" in app_js and "'report-admin','settings','access','activities','notices'].includes(x[0])||manages()" in app_js, 'Configurações tab only for management.')
     require('settings:()=>' in app_js, 'Configurações page is routed.')
     web = (ROOT / 'webapp.py').read_text(encoding='utf-8')
     require("PAGE_LAYOUT.route(self,c,user,path,method,data)" in web and "'page_layout.js':'application/javascript; charset=utf-8'" in web, 'Route and script served.')

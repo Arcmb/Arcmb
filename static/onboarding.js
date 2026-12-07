@@ -232,7 +232,7 @@ acts['ob-check']=el=>{const k=el.dataset.k;ob.checks[k]=!ob.checks[k];obRender()
 acts['ob-edit-times']=()=>{ob.error='';ob.step=OB.TIME;obRender();};
 document.addEventListener('keydown',e=>{if(ob.open&&e.key==='Escape'&&ob.step===0)acts['ob-later']();});
 // O guia rápido de cada aba espera o primeiro acesso terminar, para não abrir duas janelas ao mesmo tempo.
-window.qiOnboardingPending=()=>ob.open||obEligible()||!!window.qiTourActive;
+window.qiOnboardingPending=()=>ob.open||obEligible()||!!window.qiTourActive||!!window.qiNoticePending;
 (function obInstall(){
  if(typeof render!=='function'||typeof acts==='undefined')return;
  const baseRender=render;

@@ -33,7 +33,7 @@ def schema(app, c):
 
 def _require_manager(user):
     if user.get('role') not in ('master', 'coordenador'):
-        raise PermissionError('Somente a coordenação e o Master indicam atividades.')
+        raise PermissionError('Área reservada à coordenação e ao Master.')
 
 
 def _text(value, limit, multiline=False):
@@ -68,6 +68,45 @@ def _options(app, c):
     return {'students': students, 'classes': sorted(classes.values(), key=lambda x: x['name'].lower())}
 
 
+def _link(value):
+    link = _text(value, 500)
+    if link and not _LINK.match(link):
+        raise ValueError('O link precisa começar com http:// ou https://.')
+    return link
+
+
+def clean_audience(app, c, data):
+    """(scope, targets em JSON): todos, turmas ou alunos escolhidos."""
+    scope = str(data.get('scope') or '')
+    if scope not in ('all', 'class', 'student'):
+        raise ValueError('Escolha para quem é.')
+    targets = []
+    if scope != 'all':
+        wanted = [str(x) for x in data.get('targets')] if isinstance(data.get('targets'), list) else []
+        options = _options(app, c)
+        known = {x['id']: x['name'] for x in options['classes' if scope == 'class' else 'students']}
+        targets = [{'id': x, 'name': known[x]} for x in dict.fromkeys(wanted) if x in known]
+        if not targets:
+            raise ValueError('Escolha pelo menos uma turma.' if scope == 'class' else 'Escolha pelo menos um aluno.')
+    return scope, json.dumps(targets, ensure_ascii=False, separators=(',', ':'))
+
+
+def audience_matcher(app, c, user_id):
+    """Função que diz se uma linha (scope, targets) é para este aluno."""
+    import webapp as W
+    mine = W._student_class_links(app, c).get(user_id) or {}
+    ids, names = {x['id'] for x in mine.values()}, {x['name'] for x in mine.values()}
+
+    def belongs(row):
+        if row['scope'] == 'all':
+            return True
+        targets = _targets(row)
+        if row['scope'] == 'student':
+            return any(x.get('id') == user_id for x in targets)
+        return any(x.get('id') in ids or x.get('name') in names for x in targets)
+    return belongs
+
+
 def clean(app, c, data):
     title = _text(data.get('title'), 120)
     if not title:
@@ -84,23 +123,10 @@ def clean(app, c, data):
             raise ValueError('A repetição precisa terminar depois da primeira data.')
         if until > P.add(day, 366):
             raise ValueError('A repetição pode ir até um ano depois da primeira data.')
-    link = _text(data.get('link'), 500)
-    if link and not _LINK.match(link):
-        raise ValueError('O link precisa começar com http:// ou https://.')
-    scope = str(data.get('scope') or '')
-    if scope not in ('all', 'class', 'student'):
-        raise ValueError('Escolha para quem é a atividade.')
-    targets = []
-    if scope != 'all':
-        wanted = [str(x) for x in data.get('targets')] if isinstance(data.get('targets'), list) else []
-        options = _options(app, c)
-        known = {x['id']: x['name'] for x in options['classes' if scope == 'class' else 'students']}
-        targets = [{'id': x, 'name': known[x]} for x in dict.fromkeys(wanted) if x in known]
-        if not targets:
-            raise ValueError('Escolha pelo menos uma turma.' if scope == 'class' else 'Escolha pelo menos um aluno.')
+    link = _link(data.get('link'))
+    scope, targets = clean_audience(app, c, data)
     return {'title': title, 'details': _text(data.get('details'), 2000, True), 'discipline': _text(data.get('discipline'), 80), 'link': link,
-            'day': day, 'start_at': start, 'end_at': end, 'repeat_until': until, 'scope': scope,
-            'targets': json.dumps(targets, ensure_ascii=False, separators=(',', ':'))}
+            'day': day, 'start_at': start, 'end_at': end, 'repeat_until': until, 'scope': scope, 'targets': targets}
 
 
 def _names(app, c):
@@ -162,15 +188,9 @@ def week(app, c, user, data):
     who = app.db.execute(c, 'SELECT role FROM hmay_users WHERE id=?', (target,)).fetchone()
     if not who or who['role'] not in ('aluno', 'user'):
         return {'week': start, 'items': []}
-    import webapp as W
-    mine = W._student_class_links(app, c).get(target) or {}
-    class_ids, class_names = {x['id'] for x in mine.values()}, {x['name'] for x in mine.values()}
-    names, items = _names(app, c), []
+    belongs, names, items = audience_matcher(app, c, target), _names(app, c), []
     for r in app.db.execute(c, "SELECT * FROM hmay_indicated_activities WHERE day<=? AND (day>=? OR repeat_until>=?)", (end, start, start)).fetchall():
-        targets = _targets(r)
-        if r['scope'] == 'student' and not any(x.get('id') == target for x in targets):
-            continue
-        if r['scope'] == 'class' and not any(x.get('id') in class_ids or x.get('name') in class_names for x in targets):
+        if not belongs(r):
             continue
         for i in range(7):
             d = P.add(start, i)
