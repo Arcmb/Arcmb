@@ -164,7 +164,13 @@ def fixed_on(p,d):
             a,b=offset*1440+start-f['before'],offset*1440+end+f['after']
             if b>0 and a<1440:result.append(dict(id=f['id'],date=d,start=max(0,a),end=min(1440,b),title=f['title'],kind='fixed',status='fixed'))
     for x in p['exceptions']:
-        if x['date']==d:result.append(dict(id=x['id'],date=d,start=minute(x['start']),end=minute(x['end']),title=x['title'],kind='fixed',status='fixed'))
+        if x['date']==d and not x.get('enrollment'):result.append(dict(id=x['id'],date=d,start=minute(x['start']),end=minute(x['end']),title=x['title'],kind='fixed',status='fixed'))
+    # v3.40.0: a atividade em que o aluno se inscreveu ocupa o horário dela naquele dia; o compromisso de sempre só perde esse pedaço, nessa data.
+    enrolled=[x for x in p['exceptions'] if x['date']==d and x.get('enrollment')]
+    if enrolled:
+        taken=[[minute(x['start']),minute(x['end'])] for x in enrolled]
+        result=[dict(x,start=a,end=b) for x in result for a,b in subtract([[x['start'],x['end']]],taken)]
+        result+=[dict(id=x['id'],date=d,start=minute(x['start']),end=minute(x['end']),title=x['title'],kind='fixed',status='fixed',enrollment=x['enrollment'],place=str(x.get('place') or '')) for x in enrolled]
     return sorted(result,key=lambda x:x['start'])
 
 def free(p,d):
@@ -388,8 +394,10 @@ def action(p,op,data):
         p['settings'].update(data['settings']);p['availability']=data['availability']
     elif op in ('subject','fixed','exception'):
         collection={'subject':'subjects','fixed':'fixed','exception':'exceptions'}[op];item=copy.deepcopy(data)
+        if op=='exception':item.pop('enrollment',None)
         old=next((x for x in p[collection]if x['id']==data.get('id')),None)
         if old:
+            if old.get('enrollment'):raise ValueError('Esta atividade vem de uma inscrição. Para trocar a data, abra a atividade no Quadro semanal.')
             old.update({k:v for k,v in item.items()if k!='id'})
             if op=='subject' and not old['active']:
                 p['sessions']=[x for x in p['sessions']if not(x['subjectId']==old['id']and x['status']=='planned'and not x.get('locked')and x['date']>=today())]
@@ -415,6 +423,7 @@ def action(p,op,data):
         collection=data['collection']
         if collection not in ('fixed','exceptions','sessions','subjects','contents'):raise ValueError('Exclusão não permitida.')
         item=next(x for x in p[collection]if x['id']==data['id'])
+        if item.get('enrollment'):raise ValueError('Esta atividade vem de uma inscrição. Para trocar a data, abra a atividade no Quadro semanal.')
         if collection=='sessions' and item['status']!='planned':raise ValueError('O histórico de execução deve ser preservado.')
         if collection=='subjects' and any(x['subjectId']==item['id']for x in p['contents']+p['sessions']+p['feedback']):raise ValueError('Há histórico vinculado. Pause a disciplina em vez de excluir.')
         if collection=='contents' and any(x.get('contentId')==item['id']for x in p['sessions']+p['feedback']+p['studyLogs']):raise ValueError('Há histórico vinculado. Pause as revisões em vez de excluir.')

@@ -5,8 +5,14 @@
 const KIND={
  comunicado:{label:'Comunicado',icon:'📢',help:'Abre uma vez. Depois que o aluno confirma a leitura, não volta.'},
  lembrete:{label:'Lembrete',icon:'⏰',help:'Abre a cada acesso durante o período. O aluno confirma a leitura e pode escolher não ver de novo.'},
- ciencia:{label:'Aviso com ciência',icon:'✍️',help:'Abre a cada acesso durante o período, até o aluno clicar em "Estou ciente".'}
+ ciencia:{label:'Aviso com ciência',icon:'✍️',help:'Abre a cada acesso durante o período, até o aluno clicar em "Estou ciente".'},
+ inscricao:{label:'Inscrição em atividade',icon:'🎯',help:'O aluno escolhe uma das datas, e a atividade entra na rotina dele naquele dia. Abre a cada acesso até ele escolher.'}
 };
+// Atividades do QI: [nome, início, fim, dias da semana (0 = domingo)]. Horário vazio = variado, a coordenação preenche.
+const ACTIVITIES=[['Simulado ENEM 1º dia','12:00','19:00',[6,0]],['Simulado ENEM 2º dia','12:00','18:30',[6,0]],['Treino de tempo','','',[1,5]],['Teste de coerência','','',[1,5]],['Teste de aprendizagem','','',[1,5]]];
+const WEEKDAYS=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+const weekday=iso=>iso?WEEKDAYS[new Date(iso+'T12:00:00').getDay()]:'';
+const when=o=>weekday(o.day)+', '+br(o.day)+', das '+o.start+' às '+o.end;
 const isStudent=()=>typeof ME!=='undefined'&&ME&&!ME._studentView&&!ME.must_change&&['aluno','user'].includes(ME.role);
 const isManager=()=>typeof ME!=='undefined'&&ME&&!ME._studentView&&['master','coordenador'].includes(ME.role);
 const fmt=iso=>{const d=new Date(iso);return !iso||isNaN(d)?'—':d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});};
@@ -40,6 +46,7 @@ function next(){
 const answer=(id,action)=>api('/api/notices/answer',{id,action});
 // preview: a gestão vê a janela como o aluno, sem registrar nada.
 function show(x,preview){
+ if(x.kind==='inscricao')return choose(x,{preview});
  const k=KIND[x.kind],d=dialog('nt-dialog','nt-dialog');d.setAttribute('aria-labelledby','nt-title');if(!preview)q.shown++;
  const buttons=x.kind==='comunicado'?'<button type="button" class="ag-primary" data-nt="read">Confirmo que li</button>'
   :x.kind==='ciencia'?'<button type="button" data-nt="later">Ver depois</button><button type="button" class="ag-primary" data-nt="read">Estou ciente</button>'
@@ -62,6 +69,94 @@ function show(x,preview){
  d.showModal();d.querySelector('#nt-title').scrollIntoView({block:'nearest'});
  if(!preview)answer(x.id,'seen').catch(()=>{});
 }
+
+// ---------- inscrição: escolher a data ----------
+// opts.preview: pré-visualização da gestão. opts.change: aberta pelo Quadro, para trocar a data já escolhida.
+function choose(x,opts={}){
+ const d=dialog('nt-dialog','nt-dialog'),free=opts.preview||opts.change;if(!free)q.shown++;
+ d.setAttribute('aria-labelledby','nt-title');
+ let answered=false,picked=opts.change?x.current:'';
+ const finish=()=>{answered=true;d.close();if(!free)next();};
+ const header=`<div class="nt-head nt-inscricao"><span class="nt-icon" aria-hidden="true">${KIND.inscricao.icon}</span><span>${KIND.inscricao.label}${!free&&q.total>1?` · ${q.shown} de ${q.total}`:''}${opts.preview?' · pré-visualização':''}</span></div>`;
+ d.oncancel=e=>{if(!free)e.preventDefault();};
+ d.onkeydown=e=>{if(!free&&e.key==='Escape')e.preventDefault();};
+ d.onclose=()=>{if(!free&&!answered)d.showModal();};
+ const error=text=>{const e=d.querySelector('.ag-error');e.textContent=text;e.hidden=!text;};
+ function list(){
+  d.innerHTML=`${header}<h2 id="nt-title">${esc(x.title)}</h2><p class="nt-body">${esc(x.body)}</p>${x.link?`<p><a class="button secondary" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Abrir link</a></p>`:''}
+  <fieldset class="nt-options"><legend>Escolha a data e o horário</legend>${x.options.map(o=>`<label><input type="radio" name="nt-option" value="${esc(o.id)}" ${o.id===picked?'checked':''}><span><b>${esc(when(o))}</b>${o.place?`<small>${esc(o.place)}</small>`:''}${opts.change&&o.id===x.current?'<small>Sua escolha atual</small>':''}</span></label>`).join('')}</fieldset>
+  <p class="micro">O horário escolhido entra na sua rotina desse dia.${x.end?' Inscrições até '+br(x.end)+'.':''}</p><p class="ag-error" role="alert" hidden></p>
+  <div class="ag-actions nt-actions"><button type="button" id="nt-later">${opts.change?'Cancelar':'Ver depois'}</button><button type="button" class="ag-primary" id="nt-go" ${picked&&!opts.change?'':'disabled'}>${opts.change?'Trocar a data':'Confirmar inscrição'}</button></div>`;
+  d.querySelectorAll('[name=nt-option]').forEach(r=>r.addEventListener('change',()=>{picked=r.value;d.querySelector('#nt-go').disabled=opts.change&&picked===x.current;}));
+  d.querySelector('#nt-later').addEventListener('click',()=>{if(!free)markNow(x.id);finish();});
+  d.querySelector('#nt-go').addEventListener('click',()=>send(false));
+ }
+ function conflict(r,o){
+  const many=x.options.length>1,names=r.conflicts.map(c=>c.title);
+  d.innerHTML=`${header}<h2 id="nt-title">${r.blocked?'Você já está inscrito em outra atividade':'Você já tem um compromisso nesse dia'}</h2>
+  <p>Em <b>${esc(when(o))}</b>, a sua rotina já tem:</p><ul class="nt-conflicts">${r.conflicts.map(c=>`<li><b>${c.start}–${c.end}</b> ${esc(c.title)}</li>`).join('')}</ul>
+  <p>${r.blocked?'As duas atividades são no mesmo horário. '+(many?'Escolha outra data.':'Fale com a coordenação.'):`Você pode manter ${names.length>1?'esses compromissos':'esse compromisso'}${many?' e escolher outra data':''}, ou colocar <b>${esc(x.title)}</b> no lugar, só nesse dia. Nas outras semanas nada muda.`}</p>
+  <p class="ag-error" role="alert" hidden></p><div class="ag-actions nt-actions"><button type="button" id="nt-keep">${r.blocked?'Voltar às datas':many?'Manter meu compromisso e escolher outra data':'Manter meu compromisso'}</button>${r.blocked?'':'<button type="button" class="ag-primary" id="nt-swap">Trocar só nesse dia</button>'}</div>`;
+  d.querySelector('#nt-keep').addEventListener('click',()=>{picked=opts.change?x.current:'';list();});
+  d.querySelector('#nt-swap')?.addEventListener('click',()=>send(true));
+ }
+ function done(o){
+  answered=true;
+  d.innerHTML=`${header}<h2 id="nt-title">${opts.change?'Data trocada!':'Inscrição confirmada!'}</h2><p><b>${esc(x.title)}</b> está na sua rotina:</p><p class="nt-done">${esc(when(o))}${o.place?'<br>'+esc(o.place):''}</p><p class="micro">Para ver os detalhes ou trocar a data, toque na atividade no Quadro semanal.</p>
+  <div class="ag-actions nt-actions"><button type="button" id="nt-board">Ver no Quadro</button><button type="button" class="ag-primary" id="nt-close">Fechar</button></div>`;
+  d.querySelector('#nt-close').addEventListener('click',finish);
+  d.querySelector('#nt-board').addEventListener('click',async()=>{week=weekOf(o.day);view='calendar';try{await loadCalendar();}catch(_){}render();window.scrollTo(0,0);finish();});
+ }
+ async function send(override){
+  const o=x.options.find(y=>y.id===picked);if(!o)return;
+  if(opts.preview){done(o);return;}
+  const buttons=d.querySelectorAll('.nt-actions button');buttons.forEach(b=>{b.disabled=true;});error('');
+  try{
+   const r=await api('/api/notices/answer',{id:x.id,action:'enroll',option:o.id,override});
+   if(!r.ok){conflict(r,o);return;}
+   markNow(x.id);await refresh(o,r.moved);done(o);
+  }catch(e){error((e&&e.message)||'Não foi possível confirmar. Tente de novo.');buttons.forEach(b=>{b.disabled=false;});}
+ }
+ list();if(!d.open)d.showModal();
+ if(!free)answer(x.id,'seen').catch(()=>{});
+}
+// A rotina mudou no servidor: recarrega e, se algum estudo saiu do horário, reorganiza aquela semana.
+async function refresh(o,moved){
+ try{
+  await window.load();
+  if(moved){const r=await api('/api/action',{user:target,version:S.version,op:'generate',data:{week:weekOf(o.day)}});S=r;P=r.profile;await loadCalendar();render();}
+ }catch(_){}
+}
+// No Quadro, a atividade da inscrição aparece uma vez, com cor própria, e abre os detalhes.
+if(typeof calendarView==='function'){
+ const prev=calendarView;
+ calendarView=function(){
+  if(typeof calendar==='undefined'||!Array.isArray(calendar)||!calendar.some(x=>x.enrollment))return prev.apply(this,arguments);
+  const saved=calendar,found=[];let html;
+  calendar=saved.flatMap(x=>{
+   if(!x.enrollment)return [x];
+   const i=found.push(x)-1;if(mode==='list')return [{...x,title:'INS|'+i}];
+   const out=[];for(let a=x.start;a<x.end;){const b=Math.min(x.end,(Math.floor(a/60)+1)*60);out.push({...x,start:a,end:b,title:'INS|'+i+(a===x.start?'':'+')});a=b;}return out;
+  });
+  try{html=prev.apply(this,arguments);}finally{calendar=saved;}
+  const attrs=x=>`data-act="enrollment-open" data-id="${esc(x.enrollment)}"`;
+  return html.replace(/<div class="grid-event fixed">[^<]*<br>INS\|(\d+)(\+?)<\/div>/g,(_,i,more)=>{const x=found[i];return more?`<div class="grid-event enroll cont" ${attrs(x)} aria-hidden="true"></div>`:`<button type="button" class="grid-event enroll" ${attrs(x)}><span aria-hidden="true">🎯</span> ${hm(x.start)}–${hm(x.end)}<br><b>${esc(x.title)}</b>${x.place?'<br>'+esc(x.place):''}</button>`;})
+   .replace(/<div class="item fixed-row">(<div class="time">(?:(?!<\/div>).)*<\/div><div class="item-main">)<strong>INS\|(\d+)<\/strong>/g,(_,a,i)=>{const x=found[i];return `<div class="item enroll-row">${a}<button type="button" class="enroll-line" ${attrs(x)}><span aria-hidden="true">🎯</span> ${esc(x.title)}${x.place?' · '+esc(x.place):''}</button>`;})
+   .replace('<span class="lg free">','<span class="lg enroll">Inscrição</span><span class="lg free">');
+ };
+}
+acts['enrollment-open']=async el=>{
+ const item=(calendar||[]).find(x=>x.enrollment===el.dataset.id);let x=null;
+ try{x=await api('/api/notices/enrollment',{id:el.dataset.id,user:target});}catch(e){if(!e||e.status!==400)throw e;}
+ const d=dialog('nt-enrollment','act-dialog');d.setAttribute('aria-labelledby','nt-en-title');
+ d.innerHTML=`<p class="act-kicker">🎯 Inscrição em atividade</p><h2 id="nt-en-title">${esc(item?item.title:x?x.title:'')}</h2>${item?`<p class="act-when">${esc(when({day:item.date,start:hm(item.start),end:hm(item.end)}))}${item.place?' · '+esc(item.place):''}</p>`:''}
+ ${x&&x.body?`<p class="act-details">${esc(x.body)}</p>`:''}${x&&x.link?`<p><a class="button secondary" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Abrir link</a></p>`:''}
+ <p class="micro">${x&&x.canChange?'Você pode trocar a data até '+br(x.end)+'.':'Para mudar a data, fale com a coordenação.'}</p>
+ <div class="ag-actions">${x&&x.canChange&&x.options.length>1?'<button type="button" id="nt-en-change">Trocar a data</button>':''}<button type="button" class="ag-primary" id="nt-en-close">Fechar</button></div>`;
+ d.querySelector('#nt-en-close').addEventListener('click',()=>d.close());
+ d.querySelector('#nt-en-change')?.addEventListener('click',()=>{d.close();choose(x,{change:true});});
+ d.showModal();
+};
 if(typeof render==='function'){const base=render;render=function(){const out=base.apply(this,arguments);if(isStudent())loadMine();return out;};}
 
 // ---------- gestão ----------
@@ -78,36 +173,56 @@ window.noticesView=function(){
  if(!ad.data&&!ad.error)loadAdmin();
  const d=ad.data,at=r=>`data-id="${esc(r.id)}"`;
  const body=ad.error?`<div class="notice danger">${esc(ad.error)}</div>${button('Tentar de novo','notice-reload','secondary')}`:!d?'<section class="card"><p>Carregando avisos…</p></section>':
- d.rows.length?`<section class="nt-list">${d.rows.map(r=>`<article class="card nt-card"><div class="nt-card-main"><p class="nt-tags">${tag(KIND[r.kind].icon+' '+KIND[r.kind].label)} ${tag(STATUS[r.status][0],STATUS[r.status][1])}</p><h2>${esc(r.title)}</h2><p class="nt-excerpt">${esc(r.body.length>160?r.body.slice(0,160)+'…':r.body)}</p><p class="micro">${esc(audience(r))} · ${r.end?'de '+br(r.start)+' a '+br(r.end):'desde '+br(r.start)+', até cada aluno ler'} · por ${esc(r.by)}</p></div>
- <div class="nt-count"><strong>${r.read} de ${r.total}</strong><span>${r.kind==='ciencia'?'deram ciência':'confirmaram'}</span><small>${r.seen} abriram</small></div>
- <div class="nt-buttons">${button('Quem leu','notice-receipts','secondary',at(r))}${button('Ver como o aluno','notice-preview','secondary',at(r))}${button(r.status==='ended'?'Editar e reenviar':'Editar','notice-edit','secondary',at(r))}${r.status!=='ended'?button('Encerrar','notice-end','secondary',at(r)):''}${button('Apagar','notice-delete','secondary danger-text',at(r))}</div></article>`).join('')}</section>`:'<section class="card"><p>Nenhum aviso enviado ainda. Use "Criar aviso" para enviar o primeiro.</p></section>';
+ d.rows.length?`<section class="nt-list">${d.rows.map(r=>`<article class="card nt-card"><div class="nt-card-main"><p class="nt-tags">${tag(KIND[r.kind].icon+' '+KIND[r.kind].label)} ${tag(STATUS[r.status][0],STATUS[r.status][1])}</p><h2>${esc(r.title)}</h2><p class="nt-excerpt">${esc(r.body.length>160?r.body.slice(0,160)+'…':r.body)}</p><p class="micro">${esc(audience(r))} · ${r.end?'de '+br(r.start)+' a '+br(r.end):'desde '+br(r.start)+', até cada aluno ler'} · por ${esc(r.by)}</p>${r.options.length?`<ul class="nt-dates">${r.options.map(o=>`<li><b>${o.count}</b> ${esc(when(o))}${o.place?' · '+esc(o.place):''}</li>`).join('')}</ul>`:''}</div>
+ <div class="nt-count"><strong>${r.read} de ${r.total}</strong><span>${r.kind==='ciencia'?'deram ciência':r.kind==='inscricao'?'inscritos':'confirmaram'}</span><small>${r.seen} abriram</small></div>
+ <div class="nt-buttons">${button(r.kind==='inscricao'?'Quem se inscreveu':'Quem leu','notice-receipts','secondary',at(r))}${button('Ver como o aluno','notice-preview','secondary',at(r))}${button(r.status==='ended'?'Editar e reenviar':'Editar','notice-edit','secondary',at(r))}${r.status!=='ended'?button('Encerrar','notice-end','secondary',at(r)):''}${button('Apagar','notice-delete','secondary danger-text',at(r))}</div></article>`).join('')}</section>`:'<section class="card"><p>Nenhum aviso enviado ainda. Use "Criar aviso" para enviar o primeiro.</p></section>';
  return head('Avisos aos alunos','Crie um pop-up que abre quando o aluno entra no programa e acompanhe quem já leu.',button('Criar aviso','notice-new','primary'))+body;
 };
 async function openForm(row){
  if(!ad.data){try{ad.data=await api('/api/notices/list',{});}catch(e){toast(e.message||'Não foi possível abrir.',true);return;}}
- const o=ad.data,x=row||{title:'',body:'',link:'',kind:'comunicado',start:o.today,end:'',allowHide:true,scope:'all',targets:[]},chosen=new Set(x.targets.map(t=>t.id));
+ const o=ad.data,x=row||{title:'',body:'',link:'',kind:'comunicado',start:o.today,end:'',allowHide:true,scope:'all',targets:[],options:[]},chosen=new Set(x.targets.map(t=>t.id));
  const d=dialog('nt-form-dialog','act-form-dialog nt-form-dialog');d.setAttribute('aria-labelledby','nt-form-title');
  const checks=(list,kind)=>list.map(t=>`<label data-name="${esc(plain(t.name+' '+(t.classes||[]).join(' ')))}"><input type="checkbox" name="${kind}" value="${esc(t.id)}" ${chosen.has(t.id)?'checked':''}> ${esc(t.name)}${t.classes&&t.classes.length?`<small>${esc(t.classes.join(', '))}</small>`:''}</label>`).join('')||'<p class="micro">Nada cadastrado.</p>';
  d.innerHTML=`<h2 id="nt-form-title">${row?'Editar aviso':'Criar aviso'}</h2><form id="nt-form" class="ag-form">
  <fieldset class="nt-kinds"><legend>Tipo</legend>${Object.entries(KIND).map(([k,v])=>`<label><input type="radio" name="kind" value="${k}" ${x.kind===k?'checked':''}><span><b>${v.icon} ${v.label}</b><small>${v.help}</small></span></label>`).join('')}</fieldset>
- <label>Título<input name="title" required maxlength="120" value="${esc(x.title)}" placeholder="Ex.: Simulado no sábado"></label>
+ <div class="nt-activities" data-enroll><span>Atividade</span>${ACTIVITIES.map((a,i)=>`<button type="button" data-activity-preset="${i}">${a[0]}</button>`).join('')}</div>
+ <label><span id="nt-title-label"></span><input name="title" required maxlength="120" value="${esc(x.title)}" placeholder="Ex.: Simulado no sábado"></label>
  <label>Mensagem<textarea name="body" rows="5" required maxlength="3000">${esc(x.body)}</textarea></label>
  <label>Link (opcional)<input name="link" type="url" maxlength="500" value="${esc(x.link)}" placeholder="https://"></label>
+ <fieldset data-enroll class="nt-slots"><legend>Datas e horários que o aluno pode escolher</legend><div id="nt-slots"></div><button type="button" id="nt-add-slot">Adicionar data</button></fieldset>
  <div class="act-when-grid"><label>Começa em<input name="start" type="date" required value="${x.start}"></label><label><span id="nt-end-label"></span><input name="end" type="date" value="${x.end}"></label></div>
  <label class="rv-check" id="nt-hide"><input type="checkbox" name="allowHide" ${x.kind!=='lembrete'||x.allowHide?'checked':''}> O aluno pode escolher não ver de novo</label>
  <label>Para quem?<select name="scope"><option value="all" ${x.scope==='all'?'selected':''}>Todos os alunos</option><option value="class" ${x.scope==='class'?'selected':''}>Turmas</option><option value="student" ${x.scope==='student'?'selected':''}>Alunos escolhidos</option></select></label>
  <fieldset data-scope="class"><legend>Turmas</legend><div class="act-checks">${checks(o.classes,'class')}</div></fieldset>
  <fieldset data-scope="student"><legend>Alunos</legend><input type="search" id="nt-search" placeholder="Buscar por nome ou turma" aria-label="Buscar aluno"><div class="act-checks">${checks(o.students,'student')}</div></fieldset>
- ${row?'<label class="rv-check"><input type="checkbox" name="resend"> Mostrar de novo para quem já confirmou (zera as confirmações)</label>':''}
+ ${row?'<label class="rv-check" id="nt-resend"><input type="checkbox" name="resend"> Mostrar de novo para quem já confirmou (zera as confirmações)</label>':''}
  <p class="ag-error" id="nt-error" role="alert" hidden></p>
  <div class="ag-actions"><button type="button" id="nt-cancel">Cancelar</button><button type="button" id="nt-preview">Pré-visualizar</button><button class="ag-primary" id="nt-save">${row?'Salvar aviso':'Enviar aviso'}</button></div></form>`;
  const f=d.querySelector('#nt-form'),el=f.elements;
- const read=()=>{const scope=el.scope.value;return {id:row?row.id:'',kind:el.kind.value,title:el.title.value,body:el.body.value,link:el.link.value,start:el.start.value,end:el.end.value,allowHide:el.allowHide.checked,resend:!!(el.resend&&el.resend.checked),scope,targets:scope==='all'?[]:[...f.querySelectorAll(`input[name="${scope}"]:checked`)].map(i=>i.value)};};
- const sync=()=>{const once=el.kind.value==='comunicado';d.querySelectorAll('[data-scope]').forEach(b=>{b.hidden=b.dataset.scope!==el.scope.value;});d.querySelector('#nt-hide').hidden=el.kind.value!=='lembrete';d.querySelector('#nt-end-label').textContent=once?'Termina em (opcional)':'Fica abrindo até';el.end.required=!once;if(!once&&!el.end.value&&el.start.value)el.end.value=add(el.start.value,7);};
+ // Datas da inscrição.
+ const box=d.querySelector('#nt-slots');let pattern=null,touched=!!x.options.length;
+ const slots=()=>[...box.children].map(r=>({id:r.dataset.id||'',day:r.querySelector('[data-f=day]').value,start:r.querySelector('[data-f=start]').value,end:r.querySelector('[data-f=end]').value,place:r.querySelector('[data-f=place]').value}));
+ const addSlot=(o,count)=>{
+  const r=document.createElement('div');r.className='nt-slot';r.dataset.id=o.id||'';
+  r.innerHTML=`<label>Data<input type="date" data-f="day" value="${esc(o.day)}" ${count?'disabled':''}><small></small></label><label>Início<input type="time" data-f="start" value="${esc(o.start)}" ${count?'disabled':''}></label><label>Fim<input type="time" data-f="end" value="${esc(o.end)}" ${count?'disabled':''}></label><label>Local (opcional)<input data-f="place" maxlength="120" value="${esc(o.place||'')}" ${count?'disabled':''}></label>${count?`<span class="micro">${count} inscrito(s)</span>`:'<button type="button" aria-label="Tirar esta data">Tirar</button>'}`;
+  const day=r.querySelector('[data-f=day]'),name=()=>{r.querySelector('small').textContent=weekday(day.value);};name();day.addEventListener('change',name);
+  r.querySelector('button')?.addEventListener('click',()=>{touched=true;r.remove();sync();});r.addEventListener('input',()=>{touched=true;});box.append(r);
+ };
+ const nextDay=(from,days)=>{let k=add(from,1);while(days&&!days.includes(new Date(k+'T12:00:00').getDay()))k=add(k,1);return k;};
+ x.options.forEach(o=>addSlot(o,o.count));
+ pattern=ACTIVITIES.find(a=>a[0]===x.title)||null;
+ d.querySelectorAll('[data-activity-preset]').forEach(b=>b.addEventListener('click',()=>{
+  pattern=ACTIVITIES[Number(b.dataset.activityPreset)];el.title.value=pattern[0];if(!el.body.value.trim())el.body.value='Escolha a data e o horário em que você vai participar.';
+  if(!touched){box.replaceChildren();let k=o.today;for(let i=0;i<2;i++){k=nextDay(k,pattern[3]);addSlot({day:k,start:pattern[1],end:pattern[2]});}}
+  sync();
+ }));
+ d.querySelector('#nt-add-slot').addEventListener('click',()=>{const all=slots(),last=all[all.length-1];touched=true;addSlot({day:nextDay(last&&last.day||o.today,pattern&&pattern[3]),start:last?last.start:pattern?pattern[1]:'',end:last?last.end:pattern?pattern[2]:'',place:last?last.place:''});sync();});
+ const read=()=>{const scope=el.scope.value;return {options:el.kind.value==='inscricao'?slots():[],id:row?row.id:'',kind:el.kind.value,title:el.title.value,body:el.body.value,link:el.link.value,start:el.start.value,end:el.end.value,allowHide:el.allowHide.checked,resend:!!(el.resend&&el.resend.checked),scope,targets:scope==='all'?[]:[...f.querySelectorAll(`input[name="${scope}"]:checked`)].map(i=>i.value)};};
+ const sync=()=>{const once=el.kind.value==='comunicado',enrolling=el.kind.value==='inscricao';d.querySelectorAll('[data-enroll]').forEach(b=>{b.hidden=!enrolling;});d.querySelectorAll('.nt-slot input:not([data-f=place])').forEach(i=>{i.required=enrolling;});d.querySelectorAll('[data-activity-preset]').forEach(b=>b.classList.toggle('on',ACTIVITIES[Number(b.dataset.activityPreset)][0]===el.title.value));d.querySelector('#nt-title-label').textContent=enrolling?'Nome da atividade (aparece na rotina do aluno)':'Título';d.querySelector('#nt-resend')?.toggleAttribute('hidden',enrolling);d.querySelectorAll('[data-scope]').forEach(b=>{b.hidden=b.dataset.scope!==el.scope.value;});d.querySelector('#nt-hide').hidden=el.kind.value!=='lembrete';d.querySelector('#nt-end-label').textContent=once?'Termina em (opcional)':enrolling?'Inscrições até':'Fica abrindo até';el.end.required=!once;if(!once&&!el.end.value&&el.start.value)el.end.value=add(el.start.value,7);};
  let auto=!x.end;el.end.addEventListener('change',()=>{auto=false;});
  sync();f.addEventListener('change',e=>{if(e.target.name==='kind'&&el.kind.value==='comunicado'&&auto)el.end.value='';sync();});
  d.querySelector('#nt-cancel').addEventListener('click',()=>d.close());
- d.querySelector('#nt-preview').addEventListener('click',()=>{if(f.reportValidity())show(read(),true);});
+ d.querySelector('#nt-preview').addEventListener('click',()=>{if(!f.reportValidity())return;const p=read();p.options.forEach((s,i)=>{s.id=s.id||'p'+i;});show(p,true);});
  d.querySelector('#nt-search').addEventListener('input',e=>{const t=plain(e.target.value).trim();d.querySelectorAll('[data-scope="student"] label').forEach(l=>{l.hidden=!!t&&!l.dataset.name.includes(t);});});
  f.addEventListener('submit',async ev=>{
   ev.preventDefault();ev.stopPropagation();const err=d.querySelector('#nt-error'),btn=d.querySelector('#nt-save'),label=btn.textContent;err.hidden=true;btn.disabled=true;btn.textContent='Enviando…';
@@ -122,16 +237,21 @@ acts['notice-edit']=el=>{const r=rowOf(el);if(r)return openForm(r);};
 acts['notice-preview']=el=>{const r=rowOf(el);if(r)show(r,true);};
 acts['notice-reload']=()=>{ad.error='';ad.data=null;render();};
 acts['notice-end']=async el=>{const r=rowOf(el);if(!r||!confirm('Encerrar "'+r.title+'"? Ele para de abrir para os alunos; as confirmações ficam guardadas.'))return;ad.data=await api('/api/notices/end',{id:r.id});render();toast('Aviso encerrado.');};
-acts['notice-delete']=async el=>{const r=rowOf(el);if(!r||!confirm('Apagar "'+r.title+'" e as confirmações de leitura? Não dá para desfazer.'))return;ad.data=await api('/api/notices/delete',{id:r.id});render();toast('Aviso apagado.');};
-acts['notice-receipts']=async el=>{
- const r=await api('/api/notices/receipts',{id:el.dataset.id}),d=dialog('nt-receipts','dialog-wide nt-receipts'),read=r.rows.filter(x=>x.readAt).length;d.setAttribute('aria-labelledby','nt-rc-title');
- const state=x=>x.readAt?['Confirmou','done']:x.views?['Abriu, sem confirmar','warning']:['Ainda não abriu','danger'];
- d.innerHTML=`<div class="dialog-head"><h2 id="nt-rc-title">Quem leu: ${esc(r.title)}</h2><form method="dialog"><button class="secondary">Fechar</button></form></div><p>${read} de ${r.rows.length} aluno(s) ${r.kind==='ciencia'?'deram ciência':'confirmaram a leitura'}.</p><div class="actions"><button type="button" class="secondary" id="nt-csv">Exportar CSV</button></div>
- <div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Turma</th><th>Situação</th><th>Vezes que abriu</th><th>Confirmou em</th></tr></thead><tbody>${r.rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.classes.join(', ')||'Sem turma')}</td><td>${tag(...state(x))}${x.hidden?' '+tag('Não quer ver de novo'):''}</td><td>${x.views}</td><td>${fmt(x.readAt)}</td></tr>`).join('')}</tbody></table></div>`;
+acts['notice-delete']=async el=>{const r=rowOf(el);if(!r||!confirm('Apagar "'+r.title+'" e as respostas dos alunos? '+(r.kind==='inscricao'?'A atividade sai da rotina de quem se inscreveu. ':'')+'Não dá para desfazer.'))return;ad.data=await api('/api/notices/delete',{id:r.id});render();toast('Aviso apagado.');};
+acts['notice-receipts']=async el=>receiptsWindow(await api('/api/notices/receipts',{id:el.dataset.id}));
+function receiptsWindow(r){
+ const en=r.kind==='inscricao',d=dialog('nt-receipts','dialog-wide nt-receipts'),read=r.rows.filter(x=>en?x.choice:x.readAt).length;d.setAttribute('aria-labelledby','nt-rc-title');
+ const state=x=>en&&x.choice?['Inscrito','done']:!en&&x.readAt?['Confirmou','done']:x.views?['Abriu, sem confirmar','warning']:['Ainda não abriu','danger'];
+ d.innerHTML=`<div class="dialog-head"><h2 id="nt-rc-title">${en?'Quem se inscreveu':'Quem leu'}: ${esc(r.title)}</h2><form method="dialog"><button class="secondary">Fechar</button></form></div><p>${read} de ${r.rows.length} aluno(s) ${r.kind==='ciencia'?'deram ciência':en?'se inscreveram':'confirmaram a leitura'}.</p><div class="actions"><button type="button" class="secondary" id="nt-csv">Exportar CSV</button></div>
+ <div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Turma</th><th>Situação</th><th>Vezes que abriu</th>${en?'<th>Data escolhida</th><th><span class="sr-only">Ações</span></th>':'<th>Confirmou em</th>'}</tr></thead><tbody>${r.rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.classes.join(', ')||'Sem turma')}</td><td>${tag(...state(x))}${x.hidden?' '+tag('Não quer ver de novo'):''}</td><td>${x.views}</td>${en?`<td>${x.choice?esc(when(x.choice)):'—'}</td><td>${x.choice?`<button type="button" class="secondary danger-text" data-cancel="${esc(x.id)}">Cancelar inscrição</button>`:''}</td>`:`<td>${fmt(x.readAt)}</td>`}</tr>`).join('')}</tbody></table></div>`;
  d.querySelector('#nt-csv').addEventListener('click',()=>{
-  const c=v=>{const s=String(v??'');return '"'+(/^[=+\-@]/.test(s)?"'":'')+s.replace(/"/g,'""')+'"';},lines=[['Aluno','Turma','Situação','Vezes que abriu','Confirmou em'].map(c).join(';')].concat(r.rows.map(x=>[x.name,x.classes.join(', '),state(x)[0],x.views,x.readAt?fmt(x.readAt):''].map(c).join(';')));
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='leitura-do-aviso.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+  const c=v=>{const s=String(v??'');return '"'+(/^[=+\-@]/.test(s)?"'":'')+s.replace(/"/g,'""')+'"';},lines=[['Aluno','Turma','Situação','Vezes que abriu',en?'Data escolhida':'Confirmou em'].map(c).join(';')].concat(r.rows.map(x=>[x.name,x.classes.join(', '),state(x)[0],x.views,en?(x.choice?when(x.choice)+(x.choice.place?' · '+x.choice.place:''):''):x.readAt?fmt(x.readAt):''].map(c).join(';')));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=en?'inscricoes.csv':'leitura-do-aviso.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
  });
- d.showModal();
-};
+ d.querySelectorAll('[data-cancel]').forEach(b=>b.addEventListener('click',async()=>{
+  const who=r.rows.find(y=>y.id===b.dataset.cancel);if(!confirm('Cancelar a inscrição de '+who.name+'? A atividade sai da rotina e o aviso volta a abrir para escolher outra data.'))return;
+  b.disabled=true;try{const fresh=await api('/api/notices/cancel-enrollment',{id:r.id,user:who.id});ad.data=await api('/api/notices/list',{});render();receiptsWindow(fresh);toast('Inscrição cancelada.');}catch(e){b.disabled=false;toast(e.message||'Não foi possível cancelar.',true);}
+ }));
+ if(!d.open)d.showModal();
+}
 })();

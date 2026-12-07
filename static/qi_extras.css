@@ -513,3 +513,25 @@ dialog.nt-dialog h2{font-size:1.4rem;margin-bottom:8px}
 .nt-buttons{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}.nt-buttons button{min-height:38px;padding:6px 12px}
 dialog.nt-receipts{width:min(860px,calc(100vw - 24px))}
 @media (max-width:640px){.nt-card{grid-template-columns:1fr}.nt-count{justify-items:start;text-align:left}.nt-actions button{flex:1 1 100%}}
+/* v3.40.0 — inscrição em atividade */
+.nt-head.nt-inscricao{background:#e6ddf7;color:#3d2470}
+.nt-options{display:grid;gap:6px}
+.nt-dialog .nt-options label{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 12px;border:2px solid #e3dcf1;border-radius:12px;cursor:pointer}
+.nt-dialog .nt-options label:has(input:checked){border-color:#6b4fb0;background:#f6f2fd}
+.nt-dialog .nt-options input{width:20px;min-height:20px;flex:none;margin:0;accent-color:#6b4fb0}
+.nt-options small{display:block;color:#6f5359;font-weight:400}
+.nt-conflicts{margin:0 0 12px;padding:10px 14px 10px 30px;border-radius:12px;background:#fff3cf;color:#4d3600}
+.nt-done{padding:12px 14px;border-radius:12px;background:#f6f2fd;border-left:4px solid #6b4fb0;font-weight:700}
+.nt-activities{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.nt-activities>span{flex-basis:100%;font-weight:600;font-size:.9rem}
+.nt-form-dialog .nt-activities button{min-height:38px;padding:6px 12px;border:2px solid #e3dcf1;border-radius:999px;background:#fff;color:#3b2026;font-size:.88rem}
+.nt-form-dialog .nt-activities button.on{background:#6b4fb0;border-color:#6b4fb0;color:#fff}
+.nt-slots #nt-slots{display:grid;gap:8px;margin-bottom:8px}
+.nt-slot{display:grid;grid-template-columns:minmax(140px,1.2fr) 100px 100px minmax(120px,1.4fr) auto;gap:8px;align-items:start;padding-bottom:8px;border-bottom:1px solid #f0dde1}
+.nt-slot button{align-self:center;min-height:38px;padding:6px 10px;border:1px solid #ecd2d7;background:#fff;color:#8a1f33}.nt-slot .micro{align-self:center;margin:0}
+.nt-form-dialog #nt-add-slot{border:1px solid #cdbff0;background:#f6f2fd;color:#3d2470}
+.nt-dates{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px;font-size:.88rem}.nt-dates b{display:inline-block;min-width:22px;color:#2c5e2e}
+.grid-event.enroll{background:#e6ddf7!important;border:0;border-left:4px solid #6b4fb0!important;color:#3d2470;font-weight:400;cursor:pointer}
+.grid-event.enroll.cont{min-height:34px}.grid-event.enroll:hover{background:#d9ccf2!important}
+button.enroll-line{border:0;border-left:4px solid #6b4fb0;border-radius:8px;background:#e6ddf7;color:#3d2470;text-align:left;display:inline-block}
+.item.enroll-row .tag{display:none}.cal-legend .enroll::before{background:#e6ddf7;border-left:3px solid #6b4fb0}
+@media (max-width:640px){.nt-slot{grid-template-columns:1fr 1fr}}
