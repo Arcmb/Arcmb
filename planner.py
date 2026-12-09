@@ -80,7 +80,7 @@ def validate(p):
             i=x.get('id','')
             if not isinstance(i,str) or not i or len(i)>100 or not all(c.isascii() and (c.isalnum() or c in '_-') for c in i) or i in ids:raise ValueError('Identificador inválido ou repetido.')
             ids.add(i)
-    text_fields={'subjects':{'name':150,'action':300},'contents':{'title':300,'topic':300,'notes':20000,'material':5000},'fixed':{'title':250,'category':100},'sessions':{'title':500},'feedback':{'notes':20000},'exceptions':{'title':250},'audit':{'message':20000,'at':100,'type':100}}
+    text_fields={'subjects':{'name':150,'action':300},'contents':{'title':300,'topic':300,'notes':20000,'material':5000},'fixed':{'title':20000,'category':100},'sessions':{'title':20000},'feedback':{'notes':20000},'exceptions':{'title':250},'audit':{'message':20000,'at':100,'type':100}}
     for collection,fields in text_fields.items():
         for item in p[collection]:
             for key,limit in fields.items():
@@ -106,7 +106,7 @@ def validate(p):
         if type(x.get('priorityManual')) is not bool:raise ValueError('Modo de prioridade da disciplina inválido.')
         if x.get('examDate'):date(x['examDate'])
     for x in p['fixed']:
-        if not x.get('title') or len(x['title'])>250 or x['recurrence'] not in ('weekly','biweekly','once'):raise ValueError('Compromisso inválido.')
+        if not x.get('title') or len(x['title'])>20000 or x['recurrence'] not in ('weekly','biweekly','once'):raise ValueError('Compromisso inválido.')
         minute(x['start']);minute(x['end']);date(x['anchor'])
         if x['start']==x['end']:raise ValueError('Compromisso sem duração.')
         if x.get('until') and date(x['until'])<date(x['anchor']):raise ValueError('Fim da recorrência anterior ao início.')
@@ -129,6 +129,7 @@ def validate(p):
         if x['subjectId']not in subjects or (x.get('contentId') and x['contentId']not in contents):raise ValueError('Vínculo de sessão inválido.')
         date(x['date']);numeric(x['start'],0,1439,'Início');numeric(x['end'],1,1440,'Término')
         if x['end']<=x['start'] or x['status']not in ('planned','done','partial','missed') or x['kind']not in ('study','review','action'):raise ValueError('Sessão inválida.')
+        if not isinstance(x.get('guidance',''),str) or len(x.get('guidance',''))>20000:raise ValueError('Orientação inválida.')
     for x in p['feedback']:
         if x['subjectId']not in subjects or (x.get('contentId') and x['contentId']not in contents):raise ValueError('Vínculo da verificação inválido.')
         date(x['date']);numeric(x['actualMin'],0,720,'Tempo real');numeric(x['total'],0,500,'Questões');numeric(x['correct'],0,x['total'],'Acertos')
@@ -431,8 +432,21 @@ def action(p,op,data):
     elif op=='session':
         item=next(x for x in p['sessions']if x['id']==data['id'])
         if item['status']!='planned':raise ValueError('Somente atividades pendentes podem mudar.')
+        before=(item['date'],item['start'],item['end'])
         item.update(date=data['date'],start=minute(data['start']),end=minute(data['end']),locked=bool(data.get('locked',False)))
-        valid_session(p,item,item['id'])
+        # v3.41.0: "Editar atividade" muda o texto do bloco e a orientação ("O que o aluno deve fazer").
+        # O bloco editado fica fixado, para o texto não se perder no recálculo.
+        edited=False
+        if 'title' in data:
+            title=str(data.get('title') or '').strip()
+            if not title:raise ValueError('Escreva a atividade.')
+            if title!=item['title']:item['title']=title;edited=True
+        if 'guidance' in data:
+            guidance=str(data.get('guidance') or '').strip()
+            if guidance!=item.get('guidance',''):item['guidance']=guidance;edited=True
+        if edited:item['locked']=True
+        # Só confere limites e conflitos quando o horário muda: editar o texto não esbarra no limite semanal.
+        if (item['date'],item['start'],item['end'])!=before:valid_session(p,item,item['id'])
     elif op=='generate':return validate(generate(p,data.get('week')or today()))
     elif op=='feedback':feedback(p,data)
     elif op=='import':

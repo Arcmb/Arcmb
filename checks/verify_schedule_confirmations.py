@@ -91,8 +91,9 @@ def main():
                    'Se esse mesmo período estiver em branco, ele fica fora do cronograma.', 'grid-event free-time', 'qiAgenda.intro()'):
         require(marker in onboarding, f'Onboarding marker missing: {marker}')
     agenda = (ROOT / 'static' / 'onboarding_agenda.js').read_text(encoding='utf-8')
-    for marker in ('Quais horários você tem para estudar?', 'Entendi, preencher horários',
-                   'Horários deixados em branco ficam fora da montagem do cronograma.', 'Livre para estudo'):
+    # v3.41.0: a orientação virou o tutorial "Como montar a sua semana" (dois passos e o botão Entendi).
+    for marker in ('Como montar a sua semana', 'Cadastrar horário escolar</strong> para registrar',
+                   'Clique em um espaço vazio do quadro', 'Livre para estudo'):
         require(marker in agenda, f'Agenda marker missing: {marker}')
     require('Livre para estudar' not in agenda, 'One label everywhere: Livre para estudo.')
     goals = (ROOT / 'static' / 'course_goals.js').read_text(encoding='utf-8')

@@ -135,8 +135,8 @@ if(typeof calendarView==='function'){
   const saved=calendar,found=[];let html;
   calendar=saved.flatMap(x=>{
    if(!x.enrollment)return [x];
-   const i=found.push(x)-1;if(mode==='list')return [{...x,title:'INS|'+i}];
-   const out=[];for(let a=x.start;a<x.end;){const b=Math.min(x.end,(Math.floor(a/60)+1)*60);out.push({...x,start:a,end:b,title:'INS|'+i+(a===x.start?'':'+')});a=b;}return out;
+   // v3.41.0: um bloco só, do início ao fim, na grade e na lista.
+   const i=found.push(x)-1;return [{...x,title:'INS|'+i}];
   });
   try{html=prev.apply(this,arguments);}finally{calendar=saved;}
   const attrs=x=>`data-act="enrollment-open" data-id="${esc(x.enrollment)}"`;
@@ -167,7 +167,7 @@ async function loadAdmin(){
  try{ad.data=await api('/api/notices/list',{});}catch(e){ad.error=e.message||'Não foi possível carregar os avisos.';}
  finally{ad.loading=false;if(view==='notices')render();}
 }
-const audience=r=>r.scope==='all'?'Todos os alunos':(r.scope==='class'?'Turma: ':'Aluno: ')+r.targets.map(x=>x.name).join(', ');
+const audience=r=>r.scope==='all'?'Todos os alunos':(r.scope==='class'?'Turma: ':r.scope==='mix'?'Turmas e alunos: ':'Aluno: ')+r.targets.map(x=>x.name).join(', ');
 window.noticesView=function(){
  if(!isManager())return head('Avisos aos alunos','Área reservada à coordenação e ao Master.');
  if(!ad.data&&!ad.error)loadAdmin();
@@ -178,6 +178,61 @@ window.noticesView=function(){
  <div class="nt-buttons">${button(r.kind==='inscricao'?'Quem se inscreveu':'Quem leu','notice-receipts','secondary',at(r))}${button('Ver como o aluno','notice-preview','secondary',at(r))}${button(r.status==='ended'?'Editar e reenviar':'Editar','notice-edit','secondary',at(r))}${r.status!=='ended'?button('Encerrar','notice-end','secondary',at(r)):''}${button('Apagar','notice-delete','secondary danger-text',at(r))}</div></article>`).join('')}</section>`:'<section class="card"><p>Nenhum aviso enviado ainda. Use "Criar aviso" para enviar o primeiro.</p></section>';
  return head('Avisos aos alunos','Crie um pop-up que abre quando o aluno entra no programa e acompanhe quem já leu.',button('Criar aviso','notice-new','primary'))+body;
 };
+// v3.41.0: "Destinatários" numa seção só, em três níveis: Todas as turmas → turma → aluno.
+// A caixa da turma marca ou desmarca os alunos dela (estado parcial quando só alguns estão marcados);
+// clicar no nome da turma abre ou fecha a lista. Turmas inteiras viajam como turma (quem entrar depois também recebe).
+function destGroups(o){
+ const groups=o.classes.map(c=>({id:c.id,name:c.name,students:o.students.filter(s=>(s.classes||[]).includes(c.name))}));
+ const loose=o.students.filter(s=>!(s.classes||[]).length);
+ if(loose.length)groups.push({id:'',name:'Sem turma',students:loose});
+ return groups.filter(g=>g.students.length);
+}
+function destMarkup(o){
+ const groups=destGroups(o);
+ return `<fieldset class="nt-dest"><legend>Destinatários</legend>
+ <input type="search" id="nt-search" placeholder="Buscar aluno ou turma" aria-label="Buscar aluno ou turma">
+ <div class="nt-dest-head"><label class="nt-all"><input type="checkbox" id="nt-all"> <b>Todas as turmas</b></label><small id="nt-dest-count" aria-live="polite"></small></div>
+ <ul class="nt-tree">${groups.map((g,gi)=>`<li class="nt-group" data-name="${esc(plain(g.name))}"><div class="nt-group-row"><input type="checkbox" class="nt-class" data-g="${gi}" aria-label="Selecionar todos de ${esc(g.name)}"><button type="button" class="nt-toggle" data-g="${gi}" aria-expanded="false" aria-controls="nt-g${gi}"><span class="nt-caret" aria-hidden="true"></span>${esc(g.name)} <small>${g.students.length} aluno(s)</small></button><small class="nt-sel" data-g="${gi}"></small></div>
+ <ul class="nt-students" id="nt-g${gi}" hidden>${g.students.map(s=>`<li data-name="${esc(plain(s.name))}"><label><input type="checkbox" class="nt-student" value="${esc(s.id)}" data-g="${gi}"> ${esc(s.name)}</label></li>`).join('')}</ul></li>`).join('')||'<li class="micro">Nenhum aluno cadastrado no ano letivo.</li>'}</ul></fieldset>`;
+}
+function destBind(d,o,x){
+ const groups=destGroups(o),all=d.querySelector('#nt-all'),boxes=[...d.querySelectorAll('.nt-student')];
+ const ids=[...new Set(o.students.map(s=>s.id))],picked=new Set();
+ const t=x.targets||[],classIds=new Set(t.filter(z=>x.scope==='class'||z.kind==='class').map(z=>z.id)),classNames=new Set(t.filter(z=>x.scope==='class'||z.kind==='class').map(z=>z.name));
+ if(x.scope==='all'&&x.id)ids.forEach(i=>picked.add(i)); // aviso novo começa sem ninguém marcado
+ t.filter(z=>x.scope==='student'||z.kind==='student').forEach(z=>picked.add(z.id));
+ o.students.forEach(s=>{if((s.classes||[]).some(n=>classNames.has(n))||o.classes.some(c=>classIds.has(c.id)&&(s.classes||[]).includes(c.name)))picked.add(s.id);});
+ const paint=()=>{
+  boxes.forEach(b=>{b.checked=picked.has(b.value);});
+  groups.forEach((g,gi)=>{const n=g.students.filter(s=>picked.has(s.id)).length,c=d.querySelector(`.nt-class[data-g="${gi}"]`),sel=d.querySelector(`.nt-sel[data-g="${gi}"]`);
+   c.checked=n===g.students.length;c.indeterminate=n>0&&n<g.students.length;sel.textContent=n&&n<g.students.length?n+' de '+g.students.length:'';});
+  const n=ids.filter(i=>picked.has(i)).length;all.checked=!!ids.length&&n===ids.length;all.indeterminate=n>0&&n<ids.length;
+  d.querySelector('#nt-dest-count').textContent=n+' de '+ids.length+' aluno(s) selecionado(s)';
+ };
+ all.addEventListener('change',()=>{ids.forEach(i=>all.checked?picked.add(i):picked.delete(i));paint();});
+ d.querySelectorAll('.nt-class').forEach(c=>c.addEventListener('change',()=>{groups[Number(c.dataset.g)].students.forEach(s=>c.checked?picked.add(s.id):picked.delete(s.id));paint();}));
+ boxes.forEach(b=>b.addEventListener('change',()=>{b.checked?picked.add(b.value):picked.delete(b.value);paint();}));
+ const open=(gi,on)=>{const btn=d.querySelector(`.nt-toggle[data-g="${gi}"]`),list=d.querySelector('#nt-g'+gi);list.hidden=!on;btn.setAttribute('aria-expanded',String(on));btn.closest('.nt-group').classList.toggle('open',on);};
+ d.querySelectorAll('.nt-toggle').forEach(b=>b.addEventListener('click',()=>open(b.dataset.g,b.getAttribute('aria-expanded')!=='true')));
+ d.querySelector('#nt-search').addEventListener('input',e=>{
+  const q=plain(e.target.value).trim();
+  d.querySelectorAll('.nt-group').forEach((li,gi)=>{
+   const byGroup=!!q&&li.dataset.name.includes(q);let any=false;
+   li.querySelectorAll('.nt-students li').forEach(s=>{const hit=!q||byGroup||s.dataset.name.includes(q);s.hidden=!hit;any=any||hit;});
+   li.hidden=!!q&&!any&&!byGroup;open(gi,!!q&&any&&!byGroup);
+  });
+ });
+ paint();
+ return {audience(){
+  const chosen=ids.filter(i=>picked.has(i));
+  if(ids.length&&chosen.length===ids.length)return {scope:'all',targets:[]};
+  const full=groups.filter(g=>g.id&&g.students.every(s=>picked.has(s.id))),covered=new Set(full.flatMap(g=>g.students.map(s=>s.id)));
+  const loose=chosen.filter(i=>!covered.has(i));
+  if(full.length&&!loose.length)return {scope:'class',targets:full.map(g=>g.id)};
+  if(!full.length)return {scope:'student',targets:loose};
+  return {scope:'mix',targets:[...full.map(g=>'c:'+g.id),...loose.map(i=>'s:'+i)]};
+ }};
+}
 async function openForm(row){
  if(!ad.data){try{ad.data=await api('/api/notices/list',{});}catch(e){toast(e.message||'Não foi possível abrir.',true);return;}}
  const o=ad.data,x=row||{title:'',body:'',link:'',kind:'comunicado',start:o.today,end:'',allowHide:true,scope:'all',targets:[],options:[]},chosen=new Set(x.targets.map(t=>t.id));
@@ -192,9 +247,7 @@ async function openForm(row){
  <fieldset data-enroll class="nt-slots"><legend>Datas e horários que o aluno pode escolher</legend><div id="nt-slots"></div><button type="button" id="nt-add-slot">Adicionar data</button></fieldset>
  <div class="act-when-grid"><label>Começa em<input name="start" type="date" required value="${x.start}"></label><label><span id="nt-end-label"></span><input name="end" type="date" value="${x.end}"></label></div>
  <label class="rv-check" id="nt-hide"><input type="checkbox" name="allowHide" ${x.kind!=='lembrete'||x.allowHide?'checked':''}> O aluno pode escolher não ver de novo</label>
- <label>Para quem?<select name="scope"><option value="all" ${x.scope==='all'?'selected':''}>Todos os alunos</option><option value="class" ${x.scope==='class'?'selected':''}>Turmas</option><option value="student" ${x.scope==='student'?'selected':''}>Alunos escolhidos</option></select></label>
- <fieldset data-scope="class"><legend>Turmas</legend><div class="act-checks">${checks(o.classes,'class')}</div></fieldset>
- <fieldset data-scope="student"><legend>Alunos</legend><input type="search" id="nt-search" placeholder="Buscar por nome ou turma" aria-label="Buscar aluno"><div class="act-checks">${checks(o.students,'student')}</div></fieldset>
+ ${destMarkup(o)}
  ${row?'<label class="rv-check" id="nt-resend"><input type="checkbox" name="resend"> Mostrar de novo para quem já confirmou (zera as confirmações)</label>':''}
  <p class="ag-error" id="nt-error" role="alert" hidden></p>
  <div class="ag-actions"><button type="button" id="nt-cancel">Cancelar</button><button type="button" id="nt-preview">Pré-visualizar</button><button class="ag-primary" id="nt-save">${row?'Salvar aviso':'Enviar aviso'}</button></div></form>`;
@@ -217,13 +270,13 @@ async function openForm(row){
   sync();
  }));
  d.querySelector('#nt-add-slot').addEventListener('click',()=>{const all=slots(),last=all[all.length-1];touched=true;addSlot({day:nextDay(last&&last.day||o.today,pattern&&pattern[3]),start:last?last.start:pattern?pattern[1]:'',end:last?last.end:pattern?pattern[2]:'',place:last?last.place:''});sync();});
- const read=()=>{const scope=el.scope.value;return {options:el.kind.value==='inscricao'?slots():[],id:row?row.id:'',kind:el.kind.value,title:el.title.value,body:el.body.value,link:el.link.value,start:el.start.value,end:el.end.value,allowHide:el.allowHide.checked,resend:!!(el.resend&&el.resend.checked),scope,targets:scope==='all'?[]:[...f.querySelectorAll(`input[name="${scope}"]:checked`)].map(i=>i.value)};};
+ const dest=destBind(d,o,x);
+ const read=()=>({options:el.kind.value==='inscricao'?slots():[],id:row?row.id:'',kind:el.kind.value,title:el.title.value,body:el.body.value,link:el.link.value,start:el.start.value,end:el.end.value,allowHide:el.allowHide.checked,resend:!!(el.resend&&el.resend.checked),...dest.audience()});
  const sync=()=>{const once=el.kind.value==='comunicado',enrolling=el.kind.value==='inscricao';d.querySelectorAll('[data-enroll]').forEach(b=>{b.hidden=!enrolling;});d.querySelectorAll('.nt-slot input:not([data-f=place])').forEach(i=>{i.required=enrolling;});d.querySelectorAll('[data-activity-preset]').forEach(b=>b.classList.toggle('on',ACTIVITIES[Number(b.dataset.activityPreset)][0]===el.title.value));d.querySelector('#nt-title-label').textContent=enrolling?'Nome da atividade (aparece na rotina do aluno)':'Título';d.querySelector('#nt-resend')?.toggleAttribute('hidden',enrolling);d.querySelectorAll('[data-scope]').forEach(b=>{b.hidden=b.dataset.scope!==el.scope.value;});d.querySelector('#nt-hide').hidden=el.kind.value!=='lembrete';d.querySelector('#nt-end-label').textContent=once?'Termina em (opcional)':enrolling?'Inscrições até':'Fica abrindo até';el.end.required=!once;if(!once&&!el.end.value&&el.start.value)el.end.value=add(el.start.value,7);};
  let auto=!x.end;el.end.addEventListener('change',()=>{auto=false;});
  sync();f.addEventListener('change',e=>{if(e.target.name==='kind'&&el.kind.value==='comunicado'&&auto)el.end.value='';sync();});
  d.querySelector('#nt-cancel').addEventListener('click',()=>d.close());
  d.querySelector('#nt-preview').addEventListener('click',()=>{if(!f.reportValidity())return;const p=read();p.options.forEach((s,i)=>{s.id=s.id||'p'+i;});show(p,true);});
- d.querySelector('#nt-search').addEventListener('input',e=>{const t=plain(e.target.value).trim();d.querySelectorAll('[data-scope="student"] label').forEach(l=>{l.hidden=!!t&&!l.dataset.name.includes(t);});});
  f.addEventListener('submit',async ev=>{
   ev.preventDefault();ev.stopPropagation();const err=d.querySelector('#nt-error'),btn=d.querySelector('#nt-save'),label=btn.textContent;err.hidden=true;btn.disabled=true;btn.textContent='Enviando…';
   try{ad.data=await api('/api/notices/save',read());d.close();render();toast(row?'Aviso salvo.':'Aviso enviado. Ele abre quando o aluno entrar no programa.');}

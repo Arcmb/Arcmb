@@ -33,9 +33,11 @@ function studyTips(h){
 window.qiStudyTips=studyTips;
 
 // ---------- Visão geral ----------
+// v3.41.0: faixa colorida da disponibilidade semanal (regra em onboarding_agenda.js).
+const bandOf=min=>min&&window.qiAgenda&&typeof window.qiAgenda.bandHtml==='function'?window.qiAgenda.bandHtml(min):'';
 function routineStrip(){
  const free=freeWeekMinutes();
- return `<section class="card rp-strip"><div><h2>Meus horários</h2><p class="muted">${free?`<strong>${hoursText(free)}</strong> livres por semana para estudar.`:'Você ainda não marcou horários livres para estudo.'}</p></div>${button('Editar horários','agenda-open','secondary')}</section>`;
+ return `<section class="card rp-strip"><div><h2>Meus horários</h2><p class="muted">${free?`<strong>${hoursText(free)}</strong> livres por semana para estudar.`:'Você ainda não marcou horários livres para estudo.'}</p></div>${button('Editar horários','agenda-open','secondary')}${bandOf(free)}</section>`;
 }
 function tipsCard(){
  const h=P&&P.settings&&P.settings.studyHabits;if(!h)return '';
@@ -79,7 +81,7 @@ function suggestionsSection(){
 function agendaCard(){
  const saved=P&&P.settings&&P.settings.weekAgenda,free=freeWeekMinutes();
  return `<section class="card ag-card"><div><h2>Meus horários</h2><p class="muted">${free?`Escola, compromissos e <strong>${hoursText(free)}</strong> livres por semana para estudar.`:'Marque a escola, os compromissos e os horários livres para estudo.'}${saved?'':' Os horários abaixo continuam valendo e aparecem na agenda.'}</p></div>
- ${button('Editar horários','agenda-open','primary')}</section>`;
+ ${button('Editar horários','agenda-open','primary')}${bandOf(free)}</section>`;
 }
 if(typeof routineView==='function'){
  const prevRoutine=routineView;
@@ -113,8 +115,9 @@ function pausesOn(d,fixed){
 }
 function pauseItems(fixed){
  if(typeof week==='undefined'||!week||!P)return [];
- const out=[],list=typeof mode!=='undefined'&&mode==='list';
- for(let i=0;i<7;i++){const d=add(week,i);pausesOn(d,fixed).forEach(([s,e])=>out.push({id:'pause-'+d+'-'+s,kind:'fixed',status:'planned',date:d,start:s,end:list?e:Math.min(e,(Math.floor(s/60)+1)*60),title:PAUSE+'|'+hm(s)+'–'+hm(e)}));}
+ const out=[];
+ // v3.41.0: o Quadro desenha cada período inteiro, do início ao fim (sem pedaços por hora).
+ for(let i=0;i<7;i++){const d=add(week,i);pausesOn(d,fixed).forEach(([s,e])=>out.push({id:'pause-'+d+'-'+s,kind:'fixed',status:'planned',date:d,start:s,end:e,title:PAUSE+'|'+hm(s)+'–'+hm(e)}));}
  return out;
 }
 function freeItems(fixed){
@@ -128,8 +131,8 @@ function freeItems(fixed){
    .forEach(([s,e],k)=>{
     const item={id:'free-'+d+'-'+k,kind:'fixed',date:d,status:'planned'};
     if(typeof mode!=='undefined'&&mode==='list'){out.push({...item,start:s,end:e,title:FREE_TITLE});return;}
-    // Na grade, um pedaço por hora: o primeiro leva o horário inteiro; os outros são a continuação.
-    for(let a=s;a<e;){const b=Math.min(e,(Math.floor(a/60)+1)*60);out.push({...item,id:item.id+'-'+a,start:a,end:b,title:a===s?FREE_TITLE+'|'+hm(s)+'–'+hm(e):FREE_TITLE+'|+'});a=b;}
+    // v3.41.0: na grade, um bloco só, do início ao fim.
+    out.push({...item,start:s,end:e,title:FREE_TITLE+'|'+hm(s)+'–'+hm(e)});
    });
  }
  return out;

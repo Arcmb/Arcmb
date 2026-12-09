@@ -76,12 +76,23 @@ def _link(value):
 
 
 def clean_audience(app, c, data):
-    """(scope, targets em JSON): todos, turmas ou alunos escolhidos."""
+    """(scope, targets em JSON): todos, turmas, alunos escolhidos ou, desde a v3.41.0, uma mistura
+    de turmas inteiras e alunos avulsos (scope "mix", alvos "c:<turma>" e "s:<aluno>")."""
     scope = str(data.get('scope') or '')
-    if scope not in ('all', 'class', 'student'):
+    if scope not in ('all', 'class', 'student', 'mix'):
         raise ValueError('Escolha para quem é.')
     targets = []
-    if scope != 'all':
+    if scope == 'mix':
+        wanted = [str(x) for x in data.get('targets')] if isinstance(data.get('targets'), list) else []
+        options = _options(app, c)
+        known = {'c': {x['id']: x['name'] for x in options['classes']}, 's': {x['id']: x['name'] for x in options['students']}}
+        for raw in dict.fromkeys(wanted):
+            kind, _, ident = raw.partition(':')
+            if kind in known and ident in known[kind]:
+                targets.append({'id': ident, 'name': known[kind][ident], 'kind': 'class' if kind == 'c' else 'student'})
+        if not targets:
+            raise ValueError('Escolha pelo menos uma turma ou um aluno.')
+    elif scope != 'all':
         wanted = [str(x) for x in data.get('targets')] if isinstance(data.get('targets'), list) else []
         options = _options(app, c)
         known = {x['id']: x['name'] for x in options['classes' if scope == 'class' else 'students']}
@@ -103,6 +114,8 @@ def audience_matcher(app, c, user_id):
         targets = _targets(row)
         if row['scope'] == 'student':
             return any(x.get('id') == user_id for x in targets)
+        if row['scope'] == 'mix':
+            return any(x.get('id') == user_id if x.get('kind') == 'student' else (x.get('id') in ids or x.get('name') in names) for x in targets)
         return any(x.get('id') in ids or x.get('name') in names for x in targets)
     return belongs
 
@@ -125,7 +138,7 @@ def clean(app, c, data):
             raise ValueError('A repetição pode ir até um ano depois da primeira data.')
     link = _link(data.get('link'))
     scope, targets = clean_audience(app, c, data)
-    return {'title': title, 'details': _text(data.get('details'), 2000, True), 'discipline': _text(data.get('discipline'), 80), 'link': link,
+    return {'title': title, 'details': _text(data.get('details'), 20000, True), 'discipline': _text(data.get('discipline'), 80), 'link': link,
             'day': day, 'start_at': start, 'end_at': end, 'repeat_until': until, 'scope': scope, 'targets': targets}
 
 

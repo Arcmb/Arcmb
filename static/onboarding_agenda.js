@@ -17,6 +17,19 @@ function openIntervals(start,end,blocks){
 }
 function hoursText(min){const h=Math.floor(min/60),m=min%60;return h?h+'h'+(m?' '+m+'min':''):m+'min';}
 function freeMinutes(entries){return (entries||[]).filter(e=>e.kind==='free'&&!e.school).reduce((s,e)=>s+toMin(e.end)-toMin(e.start),0);}
+// v3.41.0: faixa de disponibilidade pelo total semanal livre para estudo (mesma regra de free_band em indicated_activities.py).
+const LOW_MSG='Seu tempo livre para estudar está baixo. Revise seus horários ou converse com a coordenação para organizar sua rotina.';
+function freeBand(min){
+ const h=(Number(min)||0)/60;
+ if(h<10)return {key:'red',label:'Muito pouco tempo',low:true};
+ if(h<20)return {key:'orange',label:'Pouco tempo',low:true};
+ if(h<30)return {key:'blue',label:'Disponibilidade moderada',low:false};
+ return {key:'green',label:'Disponibilidade excelente',low:false};
+}
+function bandHtml(min){
+ const b=freeBand(min),e=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ return `<div class="qi-band qi-band-${b.key}" role="status"><span class="qi-band-badge">${e(b.label)}</span>${b.low?`<p>${e(LOW_MSG)}</p>`:''}</div>`;
+}
 // v3.37.0: cor da área (discipline_colors.js); cada professor da mesma disciplina usa um tom um pouco mais forte.
 function colorLesson(node,subject,teacher){
  if(!skey(subject)||typeof window.qiAreaColor!=='function'){node.style.removeProperty('background-color');node.style.removeProperty('border-left-color');return;}
@@ -35,8 +48,8 @@ function markup(){
  <div class="ag-legend"><span class="free">Livre para estudo</span><span>Compromisso</span><span class="lc">Linguagens</span><span class="ch">Humanas</span><span class="cn">Natureza</span><span class="mt">Matemática</span><span class="school">Aula sem disciplina</span></div></div>
  <p class="ag-help" id="ag-help">Toque no cruzamento do dia com o horário para marcar um compromisso ou um horário livre. Role para ver outros horários e dias.</p>
  <div class="ag-scroll" aria-label="Agenda semanal" aria-describedby="ag-help" tabindex="0"><div class="ag-week" id="ag-week"></div></div>
- <div class="ag-footer"><div><strong id="ag-total" aria-live="polite"></strong><small>Só entram os blocos marcados como <b>livres para estudo</b>.</small></div>
- <button type="button" class="ag-link" id="ag-review">Conferir horários</button></div></div>`;
+ <div class="ag-footer" id="ag-footer"><div><strong id="ag-total" aria-live="polite"></strong><small>Só entram os blocos marcados como <b>livres para estudo</b>.</small></div>
+ <button type="button" class="ag-link" id="ag-review">Conferir horários</button><div class="ag-band" id="ag-band"></div></div></div>`;
 }
 
 function render(){
@@ -94,6 +107,9 @@ function render(){
  });
  const amount=freeMinutes(st.entries);
  const total=$('ag-total');if(total)total.textContent=amount?hoursText(amount)+' livres por semana':'Nenhum horário livre marcado ainda';
+ const band=$('ag-band'),footer=$('ag-footer');
+ if(band)band.innerHTML=amount?bandHtml(amount):'';
+ if(footer){footer.classList.remove('band-red','band-orange','band-blue','band-green');if(amount)footer.classList.add('band-'+freeBand(amount).key);}
  notify(amount);
 }
 
@@ -106,7 +122,7 @@ function dialogs(){
  <form id="ag-entry-form" class="ag-form">
   <fieldset class="ag-presets"><legend>O que é esse horário?</legend><div id="ag-preset-list">${PRESETS.map(([k,l,i])=>`<button type="button" data-preset="${k}" aria-pressed="false"><span aria-hidden="true">${i}</span> ${l}</button>`).join('')}</div></fieldset>
   <input type="hidden" name="kind" value="free">
-  <label id="ag-activity-label"><span>Qual atividade?</span><input name="activity" maxlength="80" placeholder="Ex.: aula de inglês"></label>
+  <label id="ag-activity-label"><span>Qual atividade?</span><textarea name="activity" rows="3" placeholder="Ex.: aula de inglês"></textarea></label>
   <label>Dia da semana<select name="day"></select></label>
   <div class="ag-times"><label>Início<input name="start" type="time" required></label><label>Fim<input name="end" type="time" required></label></div>
   <fieldset class="ag-repeat" id="ag-repeat"><legend>Repetir também em (opcional)</legend><div class="ag-day-picker" id="ag-repeat-days"></div></fieldset>
@@ -412,17 +428,24 @@ function bindSchool(){
  school.querySelectorAll('.ag-school-cancel').forEach(b=>b.addEventListener('click',()=>school.close()));
 }
 
-// v3.35.0: orientação antes de preencher os horários (primeiro acesso e "Editar horários").
-function intro(){
+// v3.41.0: tutorial da agenda. Abre sozinho só na primeira vez (por aluno, neste aparelho);
+// depois, o ícone "?" ao lado do título reabre (intro(true)).
+const introKey=()=>'qi:agenda-tutorial:'+(typeof ME!=='undefined'&&ME&&ME.id||'');
+function introSeen(){try{return localStorage.getItem(introKey())==='1';}catch(_){return false;}}
+function intro(force){
+ if(!force&&introSeen())return;
  let d=$('ag-intro');
  if(!d){
   const holder=document.createElement('div');
-  holder.innerHTML=`<dialog id="ag-intro" class="ag-dialog ag-intro" aria-labelledby="ag-intro-title"><h2 id="ag-intro-title">Quais horários você tem para estudar?</h2>
-  <p>Preencha seus <strong>compromissos fixos</strong>, como aulas, cursos extras e academia. Depois, marque como <strong>Livre para estudo</strong> os períodos em que você realmente pode estudar.</p>
-  <p class="ag-intro-note">Horários deixados em branco ficam fora da montagem do cronograma.</p>
-  <form method="dialog" class="ag-form"><div class="ag-actions"><button class="ag-primary" id="ag-intro-ok">Entendi, preencher horários</button></div></form></dialog>`;
+  holder.innerHTML=`<dialog id="ag-intro" class="ag-dialog ag-intro" aria-labelledby="ag-intro-title"><h2 id="ag-intro-title">Como montar a sua semana</h2>
+  <ol class="ag-intro-steps">
+   <li><span class="ag-intro-num" aria-hidden="true">1</span><p>Use <strong>Cadastrar horário escolar</strong> para registrar os dias e horários das aulas da escola.</p></li>
+   <li><span class="ag-intro-num" aria-hidden="true">2</span><p>Clique em um espaço vazio do quadro para cadastrar outro compromisso ou marcar um período como <strong>Livre para estudo</strong>.</p></li>
+  </ol>
+  <p class="ag-intro-note">Para ver estas instruções de novo, toque no ícone <strong>?</strong> ao lado do título.</p>
+  <form method="dialog" class="ag-form"><div class="ag-actions"><button class="ag-primary" id="ag-intro-ok">Entendi</button></div></form></dialog>`;
   d=holder.firstChild;document.body.appendChild(d);
-  d.addEventListener('close',()=>{$('ag-school-open')?.focus();});
+  d.addEventListener('close',()=>{try{localStorage.setItem(introKey(),'1');}catch(_){}$('ag-school-open')?.focus();});
  }
  if(!d.open)d.showModal();
  $('ag-intro-ok')?.focus();
@@ -451,7 +474,7 @@ function payload(state){
   if(e.school){o.school=true;if(e.break)o.break=true;else{o.teacher=e.teacher||1;o.teacherCount=e.teacherCount||1;o.teacherName=e.teacherName||'';o.front=e.front||'';}}return o;}),
   schoolConfig:state.schoolConfig||null};
 }
-window.qiAgenda={markup,attach,freeMinutes,hoursText,fromSettings,schoolSubjects,payload,intro};
+window.qiAgenda={markup,attach,freeMinutes,hoursText,fromSettings,schoolSubjects,payload,intro,freeBand,bandHtml};
 
 // ---------- "Editar minha semana" em Rotina e horários ----------
 // Sem agenda salva (alunos de antes da v3.33.0), começa pelas faixas livres já cadastradas.
@@ -467,7 +490,7 @@ function openStandalone(){
  standalone={state:fromProfile(P),busy:false};
  let box=$('ag-overlay');if(box)box.remove();
  box=document.createElement('div');box.id='ag-overlay';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Minha semana');
- box.innerHTML=`<div class="ob-panel ob-wide"><p class="ob-step-label">Rotina e horários</p><h2 class="ag-title">Editar horários</h2>
+ box.innerHTML=`<div class="ob-panel ob-wide"><p class="ob-step-label">Rotina e horários</p><h2 class="ag-title">Editar horários ${typeof window.qiHelpBtn==='function'?window.qiHelpBtn('agenda'):''}</h2>
  <p class="ob-sub">Atualize o horário da escola, os compromissos e os horários livres para estudo. Os outros compromissos fixos continuam valendo.</p>
  ${markup()}<p class="ag-error" id="ag-save-error" role="alert" hidden></p>
  <div class="ob-actions"><button type="button" class="ob-back" id="ag-close">Cancelar</button><button type="button" class="ob-next" id="ag-save">Salvar horários</button></div></div>`;

@@ -119,7 +119,7 @@ def _clean_agenda_entry(raw, number):
         raise ValueError(f'Agenda: bloco {number} com tipo inválido.')
     school = raw.get('school') is True
     item = {'day': day, 'start': start, 'end': end, 'kind': 'busy' if school else kind,
-            'activity': _agenda_text(raw.get('activity'), 80), 'school': school}
+            'activity': _agenda_text(raw.get('activity'), 80 if school else 20000), 'school': school}
     if school:
         item['break'] = raw.get('break') is True
         for key in ('teacher', 'teacherCount'):
@@ -207,7 +207,7 @@ def save_week_agenda(profile, data):
     P.date(anchor)
     result['fixed'] = [x for x in result['fixed'] if x.get('category') not in AGENDA_CATEGORIES]
     def add_fixed(title, start, end, days, category):
-        result['fixed'].append({'id': P.uid(), 'title': title[:250], 'category': category, 'start': start, 'end': end,
+        result['fixed'].append({'id': P.uid(), 'title': title[:20000], 'category': category, 'start': start, 'end': end,
                                 'before': 0, 'after': 0, 'recurrence': 'weekly', 'days': sorted(days),
                                 'anchor': anchor, 'until': ''})
     # Compromissos do aluno: um por bloco, agrupando dias com o mesmo horário e título.

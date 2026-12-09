@@ -372,6 +372,23 @@ button.rs-toggle{display:grid;grid-template-columns:1fr auto;gap:4px 10px;width:
 dialog.ag-intro{width:min(480px,calc(100vw - 24px))}
 dialog.ag-intro p{margin:10px 0 0;line-height:1.5}
 .ag-intro-note{padding:8px 10px;border-radius:10px;background:#fff6e5;color:#6b4a00;font-size:.92rem}
+/* v3.41.0: faixa de disponibilidade semanal */
+.qi-band{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px;padding:8px 12px;border-radius:10px;border:1px solid;font-size:.93rem}
+.qi-band p{margin:0;flex:1 1 260px;line-height:1.45}
+.qi-band-badge{font-weight:800;white-space:nowrap}
+.qi-band-red{background:#fdecec;border-color:#e7a3a3;color:#8a1c1c}
+.qi-band-orange{background:#fff1e3;border-color:#f0bb83;color:#8a4300}
+.qi-band-blue{background:#e9f1fc;border-color:#a7c2ea;color:#1d4f91}
+.qi-band-green{background:#e8f6ec;border-color:#9fd0ae;color:#1f6a3a}
+.ag-band{flex:1 1 100%}.ag-band:empty{display:none}.ag-band .qi-band{margin-top:0}
+.ag-footer.band-red{background:#fff7f7;border-color:#e7a3a3}.ag-footer.band-red strong{color:#8a1c1c}
+.ag-footer.band-orange{background:#fffaf3;border-color:#f0bb83}.ag-footer.band-orange strong{color:#8a4300}
+.ag-footer.band-blue{background:#f5f9fe;border-color:#a7c2ea}.ag-footer.band-blue strong{color:#1d4f91}
+.ob-panel .qi-band{margin:4px 0 12px}
+.ag-intro-steps{list-style:none;margin:14px 0 4px;padding:0;display:grid;gap:12px}
+.ag-intro-steps li{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid #f0d9de;border-radius:12px;background:#fffafb}
+.ag-intro-steps li p{margin:0}
+.ag-intro-num{flex:0 0 28px;height:28px;display:grid;place-items:center;border-radius:50%;background:#8f2f42;color:#fff;font-weight:800}
 @media (max-width:640px){.ob-example-grid{grid-template-columns:1fr 1fr}.ob-example-day{grid-column:1/-1}}
 /* v3.35.0 — Disciplinas e metas: uma linha por disciplina */
 .sp-card{padding-top:8px}
@@ -535,3 +552,81 @@ dialog.nt-receipts{width:min(860px,calc(100vw - 24px))}
 button.enroll-line{border:0;border-left:4px solid #6b4fb0;border-radius:8px;background:#e6ddf7;color:#3d2470;text-align:left;display:inline-block}
 .item.enroll-row .tag{display:none}.cal-legend .enroll::before{background:#e6ddf7;border-left:3px solid #6b4fb0}
 @media (max-width:640px){.nt-slot{grid-template-columns:1fr 1fr}}
+
+/* v3.41.0: Quadro semanal em linha do tempo (um bloco por atividade, do início ao fim) */
+.tl-grid{align-items:start}
+.tl-axis{position:relative;border-right:1px solid var(--line)}
+.tl-hour{height:112px;padding:6px 7px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line);box-sizing:border-box}
+.tl-day{position:relative;border-right:1px solid var(--line);background-image:repeating-linear-gradient(to bottom,transparent 0 111px,var(--line) 111px 112px)}
+.tl-slot{position:absolute;box-sizing:border-box;padding:2px 3px;display:flex;flex-direction:column;overflow:hidden;z-index:1}
+.tl-slot>.grid-event{flex:1 1 auto;min-height:0;margin:0;overflow:hidden;line-height:1.3}
+.tl-slot>.learner-session-discipline{flex:none;margin:0 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-slot.tl-short{padding-top:1px;padding-bottom:1px}
+.tl-slot.tl-short>.learner-session-discipline,.tl-slot.tl-mid>.learner-session-discipline{display:none}
+.tl-slot.tl-short>.grid-event{padding:1px 6px;font-size:11px;white-space:nowrap;text-overflow:ellipsis;display:block}
+.tl-slot>.grid-event.pause{display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.tl-slot>.grid-event.free-time{background:#f3fbf6}
+
+/* v3.41.0: editar atividade, orientação e descrição completa */
+.ag-dialog textarea{margin:0;border:1px solid #e1c6cc;border-radius:9px;padding:8px 10px;font:inherit;font-weight:400;resize:vertical;min-height:72px;width:100%;box-sizing:border-box}
+.tl-slot>.tl-note{position:absolute;top:4px;right:6px;z-index:2;width:24px;height:24px;min-height:0;min-width:0;padding:0;border:1.5px solid #c98a00;border-radius:50%;background:#fff3cf;font-size:12px;line-height:1;display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.tl-slot>.tl-note:hover,.tl-slot>.tl-note:focus-visible{background:#8f2f42;border-color:#8f2f42}
+.tl-slot.tl-short>.tl-note{top:0;width:18px;height:18px;font-size:10px}
+.tl-note-dialog{width:min(560px,calc(100vw - 24px))}
+.tl-note-dialog h3{margin:14px 0 4px;font-size:1rem;color:#3b2026}
+.tl-note-text{white-space:pre-line;overflow-wrap:anywhere;line-height:1.5;padding:10px 12px;border-radius:10px;background:#fbf6f7;border:1px solid #f0dde1;max-height:50vh;overflow:auto}
+#dialog .se-edit{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fffafb}
+#dialog .se-edit summary{cursor:pointer;font-weight:700;color:#8f2f42}
+#dialog .se-edit label{display:grid;gap:4px;margin-top:10px;font-weight:600}
+#dialog .se-edit textarea{width:100%;box-sizing:border-box;min-height:70px;resize:vertical;font:inherit;font-weight:400}
+#dialog .se-quick{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+#dialog .se-guidance{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fff6e5;border:1px solid #f0d29a}
+#dialog .se-guidance p{margin:4px 0 0;white-space:pre-line}
+#dialog .se-title{white-space:pre-line}
+.tl-slot>.grid-event.free-time.can-indicate{cursor:pointer}
+.tl-slot>.grid-event.free-time.can-indicate:hover{background:#e3f2ea;box-shadow:inset 0 0 0 2px #2f7d57}
+.act-for{margin:0;font-weight:600;color:#5b3a41}
+
+/* v3.41.0: lista de alunos com busca, filtros, disponibilidade e rolagem interna */
+.lv-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin:14px 0 10px}
+.lv-filters label{display:grid;gap:4px;font-size:.85rem;font-weight:600}
+.lv-filters .lv-q{flex:1 1 220px}.lv-filters .lv-q input{width:100%}
+.lv-export{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
+.lv-scroll{max-height:min(62vh,640px);overflow:auto;border:1px solid var(--line);border-radius:12px}
+.lv-scroll thead th{position:sticky;top:0;z-index:2;background:#fff;box-shadow:0 1px 0 var(--line)}
+.lv-scroll table{margin:0}
+.lv-free{font-weight:700;white-space:nowrap}
+button.lv-sort{background:none;border:0;padding:0;min-height:0;font:inherit;font-weight:inherit;text-transform:inherit;letter-spacing:inherit;color:inherit;cursor:pointer;text-align:left}
+button.lv-sort:hover{color:#8f2f42;text-decoration:underline}
+.lv-band{display:inline-block;padding:3px 9px;border-radius:999px;font-size:.8rem;font-weight:700;white-space:nowrap;border:1px solid}
+.lv-band-red{background:#fdecec;border-color:#e7a3a3;color:#8a1c1c}
+.lv-band-orange{background:#fff1e3;border-color:#f0bb83;color:#8a4300}
+.lv-band-blue{background:#e9f1fc;border-color:#a7c2ea;color:#1d4f91}
+.lv-band-green{background:#e8f6ec;border-color:#9fd0ae;color:#1f6a3a}
+#lv-print{display:none}
+@media print{
+ body.lv-printing .app-shell,body.lv-printing dialog,body.lv-printing #toast{display:none!important}
+ body.lv-printing #lv-print{display:block!important;font-size:10pt;color:#000}
+ #lv-print h1{font-size:14pt;margin:0 0 4px}#lv-print p{margin:0 0 8px}
+ #lv-print table{width:100%;border-collapse:collapse}#lv-print th,#lv-print td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top}
+ #lv-print thead{display:table-header-group}#lv-print tr{break-inside:avoid}
+ #lv-print .ac-login{display:block;color:#555;font-size:8pt}
+ #lv-print .lv-band{border:0;padding:0;background:none!important;color:#000!important}
+}
+
+/* v3.41.0: Destinatários dos avisos (Todas as turmas → turma → aluno) */
+.nt-dest{display:grid;gap:8px}
+.nt-dest-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:10px;background:#fbf1f3}
+.nt-dest .nt-all{display:flex!important;align-items:center;gap:8px;font-weight:600}
+.nt-dest input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:#8f2f42}
+.nt-tree{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto;border:1px solid #f0dde1;border-radius:10px}
+.nt-group{border-bottom:1px solid #f4e6e9}.nt-group:last-child{border-bottom:0}
+.nt-group-row{display:flex;align-items:center;gap:8px;padding:6px 10px}
+.nt-toggle{flex:1;display:flex;align-items:center;justify-content:flex-start;gap:6px;background:none;border:0;padding:4px 0;min-height:0;font:inherit;font-weight:700;color:#3b2026;text-align:left;cursor:pointer}
+.nt-toggle small{font-weight:400;color:#7a6066}
+.nt-toggle:hover{color:#8f2f42}
+.nt-caret{display:inline-block;width:0;height:0;border-left:6px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent;transition:transform .15s}
+.nt-group.open .nt-caret{transform:rotate(90deg)}
+.nt-sel{font-size:.8rem;font-weight:700;color:#8a4300;white-space:nowrap}
+.nt-students{list-style:none;margin:0;padding:2px 10px 8px 38px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px}
+.nt-students label{display:flex!important;align-items:center;gap:8px;font-weight:400!important;padding:3px 0}

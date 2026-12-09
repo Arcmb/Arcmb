@@ -22,6 +22,8 @@ const HELP={
 };
 function helpBtn(key){const h=HELP[key];if(!h)return '';return `<button type="button" class="qi-help" data-act="qi-help" data-k="${key}" aria-label="O que é: ${esc(h[0])}" title="O que é isto?">?</button>`;}
 function openHelp(key){
+ // v3.41.0: o "?" da agenda reabre o tutorial com os dois passos.
+ if(key==='agenda'&&window.qiAgenda&&typeof window.qiAgenda.intro==='function')return window.qiAgenda.intro(true);
  const h=HELP[key];if(!h)return;
  let d=document.getElementById('qi-help-dialog');
  if(!d){d=document.createElement('dialog');d.id='qi-help-dialog';d.className='ag-dialog qi-help-dialog';d.setAttribute('aria-labelledby','qi-help-title');

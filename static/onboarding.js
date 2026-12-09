@@ -123,7 +123,7 @@ function obStepDone(){
 function obFocus(){return [...ob.hard].filter(([,lv])=>lv>=4).sort((a,b)=>b[1]-a[1]).map(([n])=>n);}
 function obStepCheck(){
  const total=obMinutes();
- return `${obWeekLabel(1,'Conferir horários')}<h2>Antes de seguir, confira seus horários ${obH('check')}</h2><p class="ob-sub">Marque <strong>Sim</strong> nas três perguntas para avançar. ${total?`Você marcou <strong>${obHours(total)}</strong> livres por semana.`:''}</p>
+ return `${obWeekLabel(1,'Conferir horários')}<h2>Antes de seguir, confira seus horários ${obH('check')}</h2><p class="ob-sub">Marque <strong>Sim</strong> nas três perguntas para avançar. ${total?`Você marcou <strong>${obHours(total)}</strong> livres por semana.`:''}</p>${total&&window.qiAgenda&&qiAgenda.bandHtml?qiAgenda.bandHtml(total):''}
  <ol class="ob-confirms">${OB_CHECKS.map(([k,q,hint])=>`<li class="ob-confirm ${ob.checks[k]?'on':''}"><div><strong>${q}</strong>${hint?`<small>${hint}</small>`:''}</div><button type="button" class="ob-tp ${ob.checks[k]?'on':''}" data-act="ob-check" data-k="${k}" aria-pressed="${!!ob.checks[k]}">Sim</button></li>`).join('')}</ol>
  ${total?'':'<p class="ob-error" role="alert">Nenhum período está marcado como <strong>Livre para estudo</strong>. Volte e cadastre pelo menos um antes de avançar.</p>'}`;
 }

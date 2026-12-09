@@ -260,6 +260,10 @@ def _recipients(row, options):
     if row['scope'] == 'class':
         names = {x.get('name') for x in targets}
         return [s for s in options['students'] if names & set(s['classes'])]
+    if row['scope'] == 'mix':
+        names = {x.get('name') for x in targets if x.get('kind') == 'class'}
+        ids = {x.get('id') for x in targets if x.get('kind') == 'student'}
+        return [s for s in options['students'] if s['id'] in ids or names & set(s['classes'])]
     ids = {x.get('id') for x in targets}
     return [s for s in options['students'] if s['id'] in ids]
 

@@ -37,7 +37,7 @@ if(typeof calendarView==='function'){
   const list=mode==='list',saved=calendar;
   // Na grade, a atividade que cai num bloco de estudo vira um sinal dentro do bloco; as outras têm um cartão próprio.
   const extra=current().filter(x=>list||!overlapping(x).length).map(x=>({id:'act-'+ref(x),kind:'fixed',indicated:true,status:'planned',date:x.date,start:x.startMin,
-   end:list?x.endMin:Math.min(x.endMin,(Math.floor(x.startMin/60)+1)*60),title:'ATV|'+ref(x)}));
+   end:x.endMin,title:'ATV|'+ref(x)}));
   let html;calendar=saved.concat(extra);
   try{html=prev.apply(this,arguments);}finally{calendar=saved;}
   const chip=(r,cls)=>{const x=byRef(r);return x?`<button type="button" class="${cls}" data-act="activity-open" data-activity="${esc(r)}" aria-label="Atividade indicada das ${x.start} às ${x.end}: ${esc(x.title)}"><span aria-hidden="true">${MARK}</span> ${cls==='act-line'?'Atividade indicada: '+esc(x.title):x.start+'–'+x.end+'<br>Atividade indicada'}</button>`:'';};
@@ -60,7 +60,7 @@ function badges(){
   });
  }));
 }
-if(typeof render==='function'){const base=render;render=function(){const out=base.apply(this,arguments);hidePop();setTimeout(badges,0);return out;};}
+if(typeof render==='function'){const base=render;render=function(){const out=base.apply(this,arguments);hidePop();setTimeout(()=>{badges();markFree();},0);return out;};}
 
 // Resumo ao passar o mouse (ou ao focar com o teclado).
 function pop(){let d=document.getElementById('act-pop');if(!d){d=document.createElement('div');d.id='act-pop';d.setAttribute('role','tooltip');d.hidden=true;document.body.appendChild(d);}return d;}
@@ -86,9 +86,22 @@ acts['activity-open']=el=>{
  const d=dialog('act-dialog','act-dialog');d.setAttribute('aria-labelledby','act-title');
  d.innerHTML=`<p class="act-kicker">${MARK} Atividade indicada</p><h2 id="act-title">${esc(x.title)}</h2><p class="act-when">${esc(dayText(x.date))}, das ${x.start} às ${x.end}${x.discipline?' · '+esc(x.discipline):''}</p>
  ${x.details?`<p class="act-details">${esc(x.details)}</p>`:''}${x.link?`<p><a class="button primary" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Abrir material</a></p>`:''}
- <p class="micro">Indicada por ${esc(x.by)}.</p><form method="dialog" class="ag-form"><div class="ag-actions"><button class="ag-primary">Fechar</button></div></form>`;
+ <p class="micro">Indicada por ${esc(x.by)}.</p><form method="dialog" class="ag-form"><div class="ag-actions">${isManager()?`<button type="button" class="ag-remove" data-act="activity-board-delete" data-id="${esc(x.id)}">Apagar</button><button type="button" data-act="activity-board-edit" data-id="${esc(x.id)}">Editar</button>`:''}<button class="ag-primary">Fechar</button></div></form>`;
  d.showModal();
 };
+// v3.41.0: a gestão edita ou apaga a atividade pela janela aberta no quadro do aluno.
+async function adminRow(id){try{ad.data=await api('/api/activities/list',{});}catch(e){toast(e.message||'Não foi possível abrir.',true);return null;}return ad.data.rows.find(r=>r.id===id)||null;}
+acts['activity-board-edit']=async el=>{const r=await adminRow(el.dataset.id);document.getElementById('act-dialog')?.close();if(r)openForm(r);else toast('Esta atividade não pode ser editada daqui.',true);};
+acts['activity-board-delete']=async el=>{const r=await adminRow(el.dataset.id);if(!r)return toast('Esta atividade não pode ser apagada daqui.',true);if(!confirm('Apagar a atividade "'+r.title+'"? Ela some do Quadro'+(r.scope==='student'&&r.targets.length<2?' do aluno.':' de todos que a recebem.')))return;ad.data=await api('/api/activities/delete',{id:r.id});document.getElementById('act-dialog')?.close();await loadWeek(true);render();toast('Atividade apagada.');};
+// Na visão do aluno, a gestão clica num horário livre do Quadro para indicar uma atividade nele.
+const studentBoard=()=>isManager()&&typeof ME!=='undefined'&&ME&&ME._studentView;
+document.addEventListener('click',e=>{
+ const chip=e.target&&e.target.closest?e.target.closest('.tl-slot>.grid-event.free-time'):null;if(!chip||!studentBoard())return;
+ const slot=chip.parentElement,day=slot.closest('.tl-day')?.dataset.date;if(!day)return;
+ openForm(null,target,{day,start:hm(Number(slot.dataset.s)),end:hm(Number(slot.dataset.e))});
+});
+function markFree(){if(!studentBoard())return;document.querySelectorAll('#main .tl-slot>.grid-event.free-time:not(.can-indicate)').forEach(n=>{n.classList.add('can-indicate');n.setAttribute('role','button');n.tabIndex=0;n.title='Clique para indicar uma atividade neste horário';n.setAttribute('aria-label','Indicar atividade: '+n.textContent.trim());});}
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target&&e.target.classList&&e.target.classList.contains('can-indicate')){e.preventDefault();e.target.click();}});
 
 // ---------- gestão ----------
 const ad={data:null,loading:false,error:''};
@@ -108,23 +121,25 @@ window.activitiesView=function(){
   return `<section class="card"><h2>Atuais e próximas</h2>${next.length?table(next):'<p class="micro">Nenhuma atividade marcada. Use "Indicar atividade" para criar a primeira.</p>'}</section>${old.length?`<details class="card"><summary>Encerradas nos últimos 60 dias (${old.length})</summary>${table(old)}</details>`:''}`;})();
  return head('Atividades indicadas','Indique uma atividade para todos, para uma turma ou para alunos. No Quadro semanal do aluno, o horário ganha um sinal '+MARK+' que abre os detalhes.',button('Indicar atividade','activity-new','primary'))+body;
 };
-async function openForm(row,preset){
+async function openForm(row,preset,when){
  if(!ad.data){try{ad.data=await api('/api/activities/list',{});}catch(e){toast(e.message||'Não foi possível abrir.',true);return;}}
- const o=ad.data,x=row||{title:'',details:'',discipline:'',link:'',day:o.today,start:'14:00',end:'15:00',until:'',scope:preset?'student':'all',targets:preset?[{id:preset}]:[]};
+ const o=ad.data,x=row||{title:'',details:'',discipline:'',link:'',day:o.today,start:'14:00',end:'15:00',until:'',scope:preset?'student':'all',targets:preset?[{id:preset}]:[],...(when||{})};
+ // v3.41.0: sem a aba própria, a indicação é feita pelo quadro do aluno: o destinatário é o aluno aberto.
+ const fixedAudience=!!preset||!!row;
  const chosen=new Set((x.targets||[]).map(t=>t.id)),d=dialog('act-form-dialog','act-form-dialog');d.setAttribute('aria-labelledby','act-form-title');
  const checks=(list,kind)=>list.map(t=>`<label data-name="${esc(plain(t.name+' '+(t.classes||[]).join(' ')))}"><input type="checkbox" name="${kind}" value="${esc(t.id)}" ${chosen.has(t.id)?'checked':''}> ${esc(t.name)}${t.classes&&t.classes.length?`<small>${esc(t.classes.join(', '))}</small>`:''}</label>`).join('')||'<p class="micro">Nada cadastrado.</p>';
  d.innerHTML=`<h2 id="act-form-title">${row?'Editar atividade':'Indicar atividade'}</h2><form id="act-form" class="ag-form">
  <label>Atividade<input name="title" required maxlength="120" value="${esc(x.title)}" placeholder="Ex.: Lista 3 de Equilíbrio químico"></label>
- <label>O que o aluno deve fazer (opcional)<textarea name="details" rows="4" maxlength="2000" placeholder="Ex.: resolver as questões 1 a 10 e anotar as dúvidas.">${esc(x.details)}</textarea></label>
+ <label>O que o aluno deve fazer (opcional)<textarea name="details" rows="6" placeholder="Ex.: resolver as questões 1 a 10 e anotar as dúvidas.">${esc(x.details)}</textarea></label>
  <div class="ag-times"><label>Disciplina (opcional)<input name="discipline" maxlength="80" list="act-disciplines" value="${esc(x.discipline)}"></label><label>Link do material (opcional)<input name="link" type="url" maxlength="500" value="${esc(x.link)}" placeholder="https://"></label></div>
  <datalist id="act-disciplines">${DISCIPLINES.map(n=>`<option>${n}</option>`).join('')}</datalist>
  <div class="act-when-grid"><label>Data<input name="day" type="date" required value="${x.day}"></label><label>Início<input name="start" type="time" required value="${x.start}"></label><label>Fim<input name="end" type="time" required value="${x.end}"></label><label>Repetir toda semana até (opcional)<input name="until" type="date" value="${x.until}"></label></div>
- <label>Para quem?<select name="scope"><option value="all" ${x.scope==='all'?'selected':''}>Todos os alunos</option><option value="class" ${x.scope==='class'?'selected':''}>Turmas</option><option value="student" ${x.scope==='student'?'selected':''}>Alunos escolhidos</option></select></label>
+ <div class="act-audience"${fixedAudience?' hidden':''}><label>Para quem?<select name="scope"><option value="all" ${x.scope==='all'?'selected':''}>Todos os alunos</option><option value="class" ${x.scope==='class'?'selected':''}>Turmas</option><option value="student" ${x.scope==='student'?'selected':''}>Alunos escolhidos</option></select></label>
  <fieldset data-scope="class"><legend>Turmas</legend><div class="act-checks">${checks(o.classes,'class')}</div></fieldset>
- <fieldset data-scope="student"><legend>Alunos</legend><input type="search" id="act-search" placeholder="Buscar por nome ou turma" aria-label="Buscar aluno"><div class="act-checks">${checks(o.students,'student')}</div></fieldset>
+ <fieldset data-scope="student"><legend>Alunos</legend><input type="search" id="act-search" placeholder="Buscar por nome ou turma" aria-label="Buscar aluno"><div class="act-checks">${checks(o.students,'student')}</div></fieldset></div>${fixedAudience?`<p class="micro act-for">${row&&row.scope!=='student'?'Para: '+esc(audience(row)):'Só para este aluno.'}</p>`:''}
  <p class="micro">É uma indicação: não ocupa o horário do aluno nem muda o cronograma dele.</p><p class="ag-error" id="act-error" role="alert" hidden></p>
  <div class="ag-actions"><button type="button" id="act-cancel">Cancelar</button><button class="ag-primary" id="act-save">${row?'Salvar alteração':'Indicar atividade'}</button></div></form>`;
- const f=d.querySelector('#act-form'),el=f.elements,sync=()=>d.querySelectorAll('[data-scope]').forEach(b=>{b.hidden=b.dataset.scope!==el.scope.value;});
+ const f=d.querySelector('#act-form'),el=f.elements,sync=()=>d.querySelectorAll('[data-scope]').forEach(b=>{b.hidden=fixedAudience||b.dataset.scope!==el.scope.value;});
  sync();el.scope.addEventListener('change',sync);
  d.querySelector('#act-cancel').addEventListener('click',()=>d.close());
  d.querySelector('#act-search').addEventListener('input',e=>{const q=plain(e.target.value).trim();d.querySelectorAll('[data-scope="student"] label').forEach(l=>{l.hidden=!!q&&!l.dataset.name.includes(q);});});
