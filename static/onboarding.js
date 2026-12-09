@@ -47,9 +47,21 @@ function obStepGoal(){
  <h2 class="ob-mt">Quando você rende mais? ${obH('energy')}</h2>
  <div class="ob-cards">${OB_ENERGY.map(([k,l,s])=>`<button type="button" class="ob-card ${ob.energy===k?'on':''}" data-act="ob-energy" data-v="${k}"><strong>${l}</strong><small>${s}</small></button>`).join('')}</div>`;
 }
+// v3.42.0: a série é perguntada no começo da semana. Quem ainda está no Ensino Médio recebe a indicação de
+// cadastrar o horário da escola; quem já concluiu pula esse passo. A mesma resposta escolhe os conteúdos
+// de revisão na etapa de assuntos, quando o aluno ainda não tem simulado.
+const OB_GRADES=[['1em','1º ano'],['2em','2º ano'],['3em','3º ano'],['concluido','Já concluí o Ensino Médio']];
+const obGradeLabel=g=>({'1em':'1º ano do Ensino Médio','2em':'2º ano do Ensino Médio','3em':'3º ano do Ensino Médio','concluido':'Ensino Médio concluído'})[g]||'';
+const obInSchool=()=>!!ob.grade&&ob.grade!=='concluido';
 function obStepTime(){
- return `${obWeekLabel(1,'Horários')}<h2>Como é a sua semana? ${obH('agenda')}</h2><p class="ob-sub">Comece pelo <strong>horário da escola</strong>. Depois toque nos espaços vazios para marcar outros <strong>compromissos</strong> e os horários <strong>livres para estudo</strong>. Os estudos e as revisões vão para os horários livres.</p>
- ${window.qiAgenda?qiAgenda.markup():'<p class="ob-error">Não foi possível abrir a agenda. Recarregue a página.</p>'}`;
+ if(!ob.grade&&P&&P.settings&&OB_GRADES.some(g=>g[0]===P.settings.schoolGrade))ob.grade=P.settings.schoolGrade;
+ const tip=!ob.grade?'':obInSchool()
+  ?`<p class="ob-grade-tip school" role="status"><span aria-hidden="true">🏫</span> Você está no <strong>${obGradeLabel(ob.grade)}</strong>: comece por <strong>Cadastrar horário escolar</strong>. As aulas entram na semana e o cronograma não marca estudos nesses horários.</p>`
+  :`<p class="ob-grade-tip done" role="status"><span aria-hidden="true">🎓</span> Como você já concluiu o Ensino Médio, não precisa cadastrar horário escolar. Marque seus compromissos (cursinho, trabalho, academia) e os horários <strong>livres para estudo</strong>.</p>`;
+ return `${obWeekLabel(1,'Horários')}<h2>Como é a sua semana? ${obH('agenda')}</h2>
+ <section class="ob-grade-ask"><h3>Você ainda está no Ensino Médio?</h3><div class="ob-chips" role="group" aria-label="Sua série">${OB_GRADES.map(([k,l])=>`<button type="button" class="ob-chip ${ob.grade===k?'on':''}" data-act="ob-school-grade" data-v="${k}" aria-pressed="${ob.grade===k}">${l}</button>`).join('')}</div>${tip}</section>
+ <p class="ob-sub">${obInSchool()||!ob.grade?'Comece pelo <strong>horário da escola</strong>. Depois toque':'Toque'} nos espaços vazios para marcar ${obInSchool()||!ob.grade?'outros ':''}<strong>compromissos</strong> e os horários <strong>livres para estudo</strong>. Os estudos e as revisões vão para os horários livres.</p>
+ <div class="ob-time ${!ob.grade?'':obInSchool()?'in-school':'no-school'}">${window.qiAgenda?qiAgenda.markup():'<p class="ob-error">Não foi possível abrir a agenda. Recarregue a página.</p>'}</div>`;
 }
 function obHardList(){
  const own=(P.subjects||[]).filter(s=>s.kind==='study').map(s=>s.name);
@@ -103,6 +115,7 @@ function obStepTopics(){
  const list=ob.grade&&t.grade===ob.grade?`<p class="ob-sub ob-mt">Conteúdos do <strong>${esc(t.previousLabel)}</strong>. Toque nos assuntos em que você teve dificuldade: eles entram como revisão inicial. ${obH('topicsGrade')}</p>
   <div class="ob-topics">${obSortedDisciplines(t.disciplines).map((d,i)=>{const n=d.topics.filter(x=>ob.marks.has(obTopicKey(d.name,x.title,x.year))).length;return `<details class="ob-topic-group" ${i<3?'open':''}><summary><strong>${esc(d.name)}</strong><span>${n?n+' marcado(s)':'Nenhum marcado'}</span></summary>
   ${[...new Set(d.topics.map(x=>x.year||''))].map(year=>`${year?`<p class="ob-year">${esc(year)}</p>`:''}<div class="ob-chips">${d.topics.filter(x=>(x.year||'')===year).map(x=>{const k=obTopicKey(d.name,x.title,x.year),on=ob.marks.has(k);return `<button type="button" class="ob-chip ${on?'on':''}" data-act="ob-topic" data-k="${esc(k)}" data-s="difficult" aria-pressed="${on}">${esc(x.title)}</button>`;}).join('')}</div>`).join('')}</details>`;}).join('')}</div>`:'';
+ if(ob.grade)return `${head}<h2>Quais conteúdos merecem revisão? ${obH('grade')}</h2><p class="ob-sub">Ainda não há resultados de simulados na sua conta. Como você informou <strong>${esc(obGradeLabel(ob.grade))}</strong>, mostramos os conteúdos ${ob.grade==='concluido'?'dos três anos':'das séries anteriores'} para você apontar onde teve dificuldade.</p><details class="ob-grade-change"><summary>Trocar a série</summary><div class="ob-chips">${grades}</div></details>${list}${obCustomBox()}`;
  return `${head}<h2>Em qual série você está atualmente? ${obH('grade')}</h2><p class="ob-sub">Ainda não há resultados de simulados na sua conta. Com a série, mostramos os conteúdos das séries anteriores para você apontar onde teve dificuldade. Quem já concluiu o Ensino Médio vê os três anos.</p><div class="ob-chips">${grades}</div>${list}${ob.grade?obCustomBox():''}`;
 }
 function obStepHabits(){
@@ -136,7 +149,7 @@ function obStepFinal(){
  <p class="ob-example-note">Se esse mesmo período estiver em branco, ele fica fora do cronograma.</p></div>`;
 }
 const OB_STEPS=[obStepWelcome,obStepGoal,obStepTime,obStepCheck,obStepHard,obStepTopics,obStepHabits,obStepFinal,obStepDone];
-function obCanNext(){if(ob.step===OB.TIME)return obMinutes()>0;if(ob.step===OB.CHECK)return obMinutes()>0&&OB_CHECKS.every(([k])=>ob.checks[k]);if(ob.step===OB.FINAL)return obMinutes()>0;return true;}
+function obCanNext(){if(ob.step===OB.TIME)return obMinutes()>0&&!!ob.grade;if(ob.step===OB.CHECK)return obMinutes()>0&&OB_CHECKS.every(([k])=>ob.checks[k]);if(ob.step===OB.FINAL)return obMinutes()>0;return true;}
 function obRender(){
  let box=document.getElementById('ob-overlay');
  if(!ob.open){if(box)box.remove();document.body.classList.remove('ob-lock');if(window.qiCourses)qiCourses.bind(null,()=>{});return;}
@@ -154,8 +167,8 @@ function obRender(){
  box.querySelectorAll('[data-w]').forEach(e=>{e.style.width=e.dataset.w+'%';});
  box.querySelectorAll('.ob-burst i').forEach(e=>{e.style.setProperty('--i',e.dataset.i);});
  if(s===OB.GOAL&&window.qiCourses){qiCourses.bind(obCourses(),obRender);qiCourses.whenLoaded(()=>{if(ob.open&&ob.step===OB.GOAL&&!box.querySelector('.cg-picker'))obRender();});}
- if(s===OB.TIME&&window.qiAgenda)qiAgenda.attach(obAgenda(),min=>{const n=box.querySelector('.ob-next');if(n){n.disabled=!min||ob.busy;n.title=min?'':'Marque pelo menos um horário livre para estudo';}});
- if(!keep){const focus=box.querySelector(s===OB.TIME?'.ag-school-open':'.ob-next');if(focus&&!ob.busy)focus.focus({preventScroll:true});}
+ if(s===OB.TIME&&window.qiAgenda)qiAgenda.attach(obAgenda(),min=>{const n=box.querySelector('.ob-next');if(n){n.disabled=!min||!ob.grade||ob.busy;n.title=!ob.grade?'Responda se você ainda está no Ensino Médio':min?'':'Marque pelo menos um horário livre para estudo';}});
+ if(!keep){const focus=box.querySelector(s===OB.TIME?(ob.grade?(obInSchool()?'.ag-school-open':'.ob-next'):'[data-act="ob-school-grade"]'):'.ob-next');if(focus&&!ob.busy)focus.focus({preventScroll:true});}
 }
 async function obCall(op,data){const r=await api('/api/action',{user:target,version:S.version,op,data});S=r;P=r.profile;return r;}
 function obPlanned(from,to){return (P.sessions||[]).filter(x=>x.status==='planned'&&x.date>=from&&x.date<=to).length;}
@@ -209,6 +222,9 @@ acts['ob-topic']=el=>{
  const again=document.querySelector('#ob-overlay .ob-topics');if(again)again.scrollTop=top;
 };
 acts['ob-grade']=el=>{if(ob.grade===el.dataset.v)return;ob.grade=el.dataset.v;ob.marks.clear();obLoadTopics();};
+acts['ob-school-grade']=el=>{const first=!ob.grade;if(ob.grade!==el.dataset.v){ob.grade=el.dataset.v;ob.marks.clear();ob.topics=null;}obRender();
+ if(window.qiAgenda&&qiAgenda.introOptions)qiAgenda.introOptions({school:obInSchool()}); // o "?" reabre com os passos certos
+ if(first&&window.qiAgenda)qiAgenda.intro(false,{school:obInSchool()});};
 acts['ob-topics-retry']=()=>obLoadTopics();
 acts['ob-habit']=el=>{const k=el.dataset.k,v=el.dataset.v;if(ob.habits[k]===v)delete ob.habits[k];else ob.habits[k]=v;obRender();};
 acts['ob-back']=()=>{ob.error='';ob.step=Math.max(0,ob.step-1);obRender();};
@@ -220,7 +236,7 @@ acts['ob-next']=async()=>{
  ob.error='';ob.step++;
  if(ob.step===OB.TOPICS&&!ob.topics)return obLoadTopics();
  obRender();
- if(ob.step===OB.TIME&&window.qiAgenda)qiAgenda.intro();
+ if(ob.step===OB.TIME&&window.qiAgenda&&ob.grade)qiAgenda.intro(false,{school:obInSchool()});
 };
 acts['ob-tour']=async()=>{ob.open=false;obRender();view='home';try{if(typeof loadCalendar==='function')await loadCalendar();}catch(_){}render();if(typeof window.qiTourStart==='function')setTimeout(window.qiTourStart,200);};
 acts['ob-custom-add']=()=>{const t=(document.getElementById('ob-custom-title')?.value||'').trim(),d=document.getElementById('ob-custom-disc')?.value||'',st=document.getElementById('ob-custom-state')?.value||'difficult';

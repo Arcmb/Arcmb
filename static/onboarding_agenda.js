@@ -432,21 +432,33 @@ function bindSchool(){
 // depois, o ícone "?" ao lado do título reabre (intro(true)).
 const introKey=()=>'qi:agenda-tutorial:'+(typeof ME!=='undefined'&&ME&&ME.id||'');
 function introSeen(){try{return localStorage.getItem(introKey())==='1';}catch(_){return false;}}
-function intro(force){
+// v3.42.0: os passos mudam com a série: quem já concluiu o Ensino Médio não vê o passo da escola.
+// Sem a série informada, vale o que está salvo no perfil (settings.schoolGrade); sem nada, mostra a escola.
+let introOpts={};
+function introSchool(opts){
+ if(opts&&typeof opts.school==='boolean')return opts.school;
+ const g=typeof P!=='undefined'&&P&&P.settings&&P.settings.schoolGrade;
+ return g!=='concluido';
+}
+function intro(force,opts){
+ if(opts)introOpts=opts;
  if(!force&&introSeen())return;
  let d=$('ag-intro');
  if(!d){
   const holder=document.createElement('div');
   holder.innerHTML=`<dialog id="ag-intro" class="ag-dialog ag-intro" aria-labelledby="ag-intro-title"><h2 id="ag-intro-title">Como montar a sua semana</h2>
-  <ol class="ag-intro-steps">
-   <li><span class="ag-intro-num" aria-hidden="true">1</span><p>Use <strong>Cadastrar horário escolar</strong> para registrar os dias e horários das aulas da escola.</p></li>
-   <li><span class="ag-intro-num" aria-hidden="true">2</span><p>Clique em um espaço vazio do quadro para cadastrar outro compromisso ou marcar um período como <strong>Livre para estudo</strong>.</p></li>
-  </ol>
+  <ol class="ag-intro-steps" id="ag-intro-steps"></ol>
   <p class="ag-intro-note">Para ver estas instruções de novo, toque no ícone <strong>?</strong> ao lado do título.</p>
   <form method="dialog" class="ag-form"><div class="ag-actions"><button class="ag-primary" id="ag-intro-ok">Entendi</button></div></form></dialog>`;
   d=holder.firstChild;document.body.appendChild(d);
   d.addEventListener('close',()=>{try{localStorage.setItem(introKey(),'1');}catch(_){}$('ag-school-open')?.focus();});
  }
+ const steps=introSchool(introOpts)
+  ?['Use <strong>Cadastrar horário escolar</strong> para registrar os dias e horários das aulas da escola.',
+    'Clique em um espaço vazio do quadro para cadastrar outro compromisso ou marcar um período como <strong>Livre para estudo</strong>.']
+  :['Clique em um espaço vazio do quadro para cadastrar seus compromissos, como cursinho, trabalho e academia.',
+    'Marque como <strong>Livre para estudo</strong> os períodos em que você realmente pode estudar.'];
+ $('ag-intro-steps').innerHTML=steps.map((s,i)=>`<li><span class="ag-intro-num" aria-hidden="true">${i+1}</span><p>${s}</p></li>`).join('');
  if(!d.open)d.showModal();
  $('ag-intro-ok')?.focus();
 }
@@ -474,7 +486,7 @@ function payload(state){
   if(e.school){o.school=true;if(e.break)o.break=true;else{o.teacher=e.teacher||1;o.teacherCount=e.teacherCount||1;o.teacherName=e.teacherName||'';o.front=e.front||'';}}return o;}),
   schoolConfig:state.schoolConfig||null};
 }
-window.qiAgenda={markup,attach,freeMinutes,hoursText,fromSettings,schoolSubjects,payload,intro,freeBand,bandHtml};
+window.qiAgenda={markup,attach,freeMinutes,hoursText,fromSettings,schoolSubjects,payload,intro,freeBand,bandHtml,introOptions:o=>{introOpts=o||{};}};
 
 // ---------- "Editar minha semana" em Rotina e horários ----------
 // Sem agenda salva (alunos de antes da v3.33.0), começa pelas faixas livres já cadastradas.
@@ -499,7 +511,7 @@ function openStandalone(){
  box.querySelector('#ag-save').addEventListener('click',saveStandalone);
  box.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog.ag-dialog[open]'))closeStandalone();});
  attach(standalone.state,min=>{const b=$('ag-save');if(b){b.disabled=!min;b.title=min?'':'Marque pelo menos um horário livre para estudo';}});
- intro();
+ intro(false,{}); // fora do primeiro acesso: os passos seguem a série salva no perfil
 }
 async function saveStandalone(){
  if(!standalone||standalone.busy)return;

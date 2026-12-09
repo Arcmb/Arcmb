@@ -88,7 +88,7 @@ def main():
                    'Você já marcou os horários que estão livres para a montagem do seu cronograma?',
                    'Voltar e editar horários', 'Posso montar seu cronograma?', 'Montar meu cronograma',
                    'Vou usar somente os períodos que você marcou como', 'Segunda-feira, das 14h às 15h30 · Livre para estudo',
-                   'Se esse mesmo período estiver em branco, ele fica fora do cronograma.', 'grid-event free-time', 'qiAgenda.intro()'):
+                   'Se esse mesmo período estiver em branco, ele fica fora do cronograma.', 'grid-event free-time', 'qiAgenda.intro(false,{school:obInSchool()})'):  # v3.42.0: o tutorial segue a série
         require(marker in onboarding, f'Onboarding marker missing: {marker}')
     agenda = (ROOT / 'static' / 'onboarding_agenda.js').read_text(encoding='utf-8')
     # v3.41.0: a orientação virou o tutorial "Como montar a sua semana" (dois passos e o botão Entendi).

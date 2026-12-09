@@ -630,3 +630,14 @@ button.lv-sort:hover{color:#8f2f42;text-decoration:underline}
 .nt-sel{font-size:.8rem;font-weight:700;color:#8a4300;white-space:nowrap}
 .nt-students{list-style:none;margin:0;padding:2px 10px 8px 38px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px}
 .nt-students label{display:flex!important;align-items:center;gap:8px;font-weight:400!important;padding:3px 0}
+
+/* v3.42.0: série no começo de "Como é a sua semana?" */
+.ob-grade-ask{margin:10px 0 6px;padding:12px 14px;border:1px solid #f0d9de;border-radius:14px;background:#fffafb}
+.ob-grade-ask h3{margin:0 0 8px;font-size:1rem;color:#3b2026}
+.ob-grade-ask .ob-chips{margin:0}
+.ob-grade-tip{margin:10px 0 0;padding:9px 12px;border-radius:10px;line-height:1.45}
+.ob-grade-tip.school{background:#eef4ff;border:1px solid #b8cdf0;color:#1d3f74}
+.ob-grade-tip.done{background:#eef8f1;border:1px solid #a9d6b8;color:#1f5a35}
+.ob-time.in-school .ag-school-open{box-shadow:0 0 0 3px #b8cdf0}
+.ob-time.no-school .ag-school-open{background:#fff;color:#8f2f42;border:1px solid #d9b7bf;box-shadow:none}
+.ob-grade-change{margin:4px 0 10px}.ob-grade-change summary{cursor:pointer;color:#8f2f42;font-weight:600}

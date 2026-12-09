@@ -127,6 +127,16 @@ def main():
     for marker in ("'lv-xlsx'", "'lv-pdf'", "'lv-open'", 'lv-scroll', 'id="lv-q"', 'id="lv-band"'):
         require(marker in levels_js, f'Student list marker missing: {marker}')
     require('Editar atividade' in read('study_schedule.js') and 'O que o aluno deve fazer' in read('study_schedule.js'), 'Ajustar horário has Editar atividade.')
+    # v3.42.0: a série é perguntada em "Como é a sua semana?" e escolhe o passo da escola e os assuntos.
+    onboarding = read('onboarding.js')
+    for marker in ('Você ainda está no Ensino Médio?', "data-act=\"ob-school-grade\"", 'Cadastrar horário escolar</strong>. As aulas',
+                   'não precisa cadastrar horário escolar', 'obMinutes()>0&&!!ob.grade', 'Quais conteúdos merecem revisão?'):
+        require(marker in onboarding, f'Grade question marker missing: {marker}')
+    require('cursinho, trabalho e academia' in agenda_js and 'introOptions' in agenda_js, 'Tutorial without the school step for who finished.')
+    p = P.default_profile('Ana', 'x')
+    P.validate(p)
+    p = P.action(p, 'first_week', {'levels': {}, 'topics': [], 'grade': 'concluido', 'finish': True})
+    require(p['settings'].get('schoolGrade') == 'concluido', 'The grade "Já concluí" is saved with the first week.')
     require('activity-board-edit' in acts_js and 'can-indicate' in acts_js, 'Management indicates from the student board.')
     for name, text in (('app.js', app_js), ('onboarding_agenda.js', agenda_js), ('student_notices.js', notices_js), ('performance_levels.js', levels_js), ('indicated_activities.js', acts_js)):
         require('style="' not in text, f'No inline style attributes in {name} (CSP).')
