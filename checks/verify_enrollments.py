@@ -115,13 +115,28 @@ def main():
         post(coord, 'delete', {'id': mock})
         require(board(sunday) == [] and not profile()['exceptions'], 'Deleting the notice removes the activity from the routines.')
 
+        # v3.44.0: "Não, não vou fazer" fecha o aviso para sempre, e a gestão vê quem não vai participar.
+        skip = post(coord, 'save', {**base, 'title': 'Treino de tempo'})['id']
+        post(b, 'answer', {'id': skip, 'action': 'decline'}, 400)  # fora do público
+        post(a, 'answer', {'id': skip, 'action': 'decline'})
+        require(all(x['id'] != skip for x in post(a, 'mine', {})['items']), 'Who will not take part does not see the enrollment again.')
+        who = post(coord, 'receipts', {'id': skip})['rows'][0]
+        require(who['hidden'] and not who['choice'] and not profile()['exceptions'], f'Management sees who declined: {who}')
+        info = post(coord, 'save', {**base, 'kind': 'comunicado', 'options': []})['id']
+        post(a, 'answer', {'id': info, 'action': 'decline'}, 400)
+        post(coord, 'delete', {'id': skip})
+        post(coord, 'delete', {'id': info})
+
         for change in ({'options': []}, {'options': [{'day': P.add(P.today(), -1), 'start': '12:00', 'end': '13:00'}]}, {'options': [{'day': saturday, 'start': '13:00', 'end': '12:00'}]},
                        {'options': [base['options'][0]] * 2}, {'end': ''}):
             post(coord, 'save', {**base, **change}, 400)
 
     js = (ROOT / 'static' / 'student_notices.js').read_text(encoding='utf-8')
     for marker in ('Inscrição em atividade', "'Simulado ENEM 1º dia','12:00','19:00'", "'Simulado ENEM 2º dia','12:00','18:30'", 'Treino de tempo', 'Teste de coerência', 'Teste de aprendizagem',
-                   'Você já tem um compromisso', 'Manter meu compromisso', 'só nesse dia', 'enrollment-open'):
+                   'Você já tem um compromisso', 'Manter meu compromisso', 'só nesse dia', 'enrollment-open',
+                   'Você já fez sua inscrição', 'Sim, já fiz', 'Não, ainda não', 'Não, não vou fazer', 'Então aproveita e já se inscreve lá e volta aqui',
+                   'Tudo bem, espero que você participe na próxima', 'Beleza! Agora me diz qual dia você escolheu?',
+                   'Vamos marcar no seu calendário dessa semana para você não esquecer', 'Não vai participar'):
         require(marker in js, f'Enrollment marker missing: {marker}')
     print('MEUCRONOGRAMA_ENROLLMENTS_CHECK_OK: choice of date, conflicts, one-day replacement, change, cancellation and counters.', flush=True)
 

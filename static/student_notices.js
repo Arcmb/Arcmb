@@ -75,25 +75,52 @@ function show(x,preview){
 function choose(x,opts={}){
  const d=dialog('nt-dialog','nt-dialog'),free=opts.preview||opts.change;if(!free)q.shown++;
  d.setAttribute('aria-labelledby','nt-title');
- let answered=false,picked=opts.change?x.current:'';
+ let answered=false,asked=false,picked=opts.change?x.current:'';
  const finish=()=>{answered=true;d.close();if(!free)next();};
  const header=`<div class="nt-head nt-inscricao"><span class="nt-icon" aria-hidden="true">${KIND.inscricao.icon}</span><span>${KIND.inscricao.label}${!free&&q.total>1?` · ${q.shown} de ${q.total}`:''}${opts.preview?' · pré-visualização':''}</span></div>`;
  d.oncancel=e=>{if(!free)e.preventDefault();};
  d.onkeydown=e=>{if(!free&&e.key==='Escape')e.preventDefault();};
  d.onclose=()=>{if(!free&&!answered)d.showModal();};
  const error=text=>{const e=d.querySelector('.ag-error');e.textContent=text;e.hidden=!text;};
+ // v3.44.0: antes das datas, pergunta se o aluno já se inscreveu (a inscrição é feita no aplicativo da escola).
+ const article=/^(simulado|treino|teste)\b/i.test(x.title)?'no ':'na atividade ';
+ function reply(title,text,extra){
+  d.innerHTML=`${header}<h2 id="nt-title">${title}</h2><p class="nt-say">${text}</p>${extra||''}<p class="ag-error" role="alert" hidden></p>`;
+ }
+ function ask(){
+  reply(`Você já fez sua inscrição ${article}<span class="nt-act">${esc(x.title)}</span> dessa semana?`,esc(x.body),
+   `${x.link?`<p><a class="button secondary" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Abrir link</a></p>`:''}
+   <div class="nt-ask"><button type="button" class="ag-primary" data-ask="yes">Sim, já fiz</button><button type="button" data-ask="later">Não, ainda não</button><button type="button" data-ask="no">Não, não vou fazer</button></div>`);
+  d.querySelector('[data-ask=yes]').addEventListener('click',()=>{asked=true;list();});
+  d.querySelector('[data-ask=later]').addEventListener('click',()=>{
+   reply('Então aproveita e já se inscreve lá e volta aqui 😉','Assim que fizer a inscrição, volte aqui para marcar o dia no seu calendário.',
+    `${x.link?`<p><a class="button secondary" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Abrir inscrição</a></p>`:''}<div class="ag-actions nt-actions"><button type="button" id="nt-later">Fechar</button><button type="button" class="ag-primary" id="nt-did">Já me inscrevi</button></div>`);
+   d.querySelector('#nt-did').addEventListener('click',()=>{asked=true;list();});
+   d.querySelector('#nt-later').addEventListener('click',()=>{if(!free)markNow(x.id);finish();});
+  });
+  d.querySelector('[data-ask=no]').addEventListener('click',async e=>{
+   const all=d.querySelectorAll('.nt-ask button');all.forEach(b=>{b.disabled=true;});
+   try{if(!opts.preview)await answer(x.id,'decline');}
+   catch(err){if(!(err&&err.status===400)){error((err&&err.message)||'Não foi possível registrar. Tente de novo.');all.forEach(b=>{b.disabled=false;});return;}}
+   if(!free)markNow(x.id);answered=true;
+   reply('Tudo bem, espero que você participe na próxima 💪','Este aviso não vai aparecer de novo.','<div class="ag-actions nt-actions"><button type="button" class="ag-primary" id="nt-close">Fechar</button></div>');
+   d.querySelector('#nt-close').addEventListener('click',finish);
+  });
+ }
  function list(){
-  d.innerHTML=`${header}<h2 id="nt-title">${esc(x.title)}</h2><p class="nt-body">${esc(x.body)}</p>${x.link?`<p><a class="button secondary" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Abrir link</a></p>`:''}
-  <fieldset class="nt-options"><legend>Escolha a data e o horário</legend>${x.options.map(o=>`<label><input type="radio" name="nt-option" value="${esc(o.id)}" ${o.id===picked?'checked':''}><span><b>${esc(when(o))}</b>${o.place?`<small>${esc(o.place)}</small>`:''}${opts.change&&o.id===x.current?'<small>Sua escolha atual</small>':''}</span></label>`).join('')}</fieldset>
+  const intro=asked?`<h2 id="nt-title">Beleza! Agora me diz qual dia você escolheu?</h2><p class="nt-say">Vamos marcar no seu calendário dessa semana para você não esquecer.</p><p class="nt-act-line">${KIND.inscricao.icon} <b>${esc(x.title)}</b></p>`
+   :`<h2 id="nt-title">${esc(x.title)}</h2><p class="nt-body">${esc(x.body)}</p>${x.link?`<p><a class="button secondary" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Abrir link</a></p>`:''}`;
+  d.innerHTML=`${header}${intro}
+  <fieldset class="nt-options"><legend>${asked?'Dia e horário da sua inscrição':'Escolha a data e o horário'}</legend>${x.options.map(o=>`<label><input type="radio" name="nt-option" value="${esc(o.id)}" ${o.id===picked?'checked':''}><span><b>${esc(when(o))}</b>${o.place?`<small>${esc(o.place)}</small>`:''}${opts.change&&o.id===x.current?'<small>Sua escolha atual</small>':''}</span></label>`).join('')}</fieldset>
   <p class="micro">O horário escolhido entra na sua rotina desse dia.${x.end?' Inscrições até '+br(x.end)+'.':''}</p><p class="ag-error" role="alert" hidden></p>
-  <div class="ag-actions nt-actions"><button type="button" id="nt-later">${opts.change?'Cancelar':'Ver depois'}</button><button type="button" class="ag-primary" id="nt-go" ${picked&&!opts.change?'':'disabled'}>${opts.change?'Trocar a data':'Confirmar inscrição'}</button></div>`;
+  <div class="ag-actions nt-actions"><button type="button" id="nt-later">${opts.change?'Cancelar':asked?'Voltar':'Ver depois'}</button><button type="button" class="ag-primary" id="nt-go" ${picked&&!opts.change?'':'disabled'}>${opts.change?'Trocar a data':'Marcar no meu calendário'}</button></div>`;
   d.querySelectorAll('[name=nt-option]').forEach(r=>r.addEventListener('change',()=>{picked=r.value;d.querySelector('#nt-go').disabled=opts.change&&picked===x.current;}));
-  d.querySelector('#nt-later').addEventListener('click',()=>{if(!free)markNow(x.id);finish();});
+  d.querySelector('#nt-later').addEventListener('click',()=>{if(asked&&!opts.change){asked=false;ask();return;}if(!free)markNow(x.id);finish();});
   d.querySelector('#nt-go').addEventListener('click',()=>send(false));
  }
  function conflict(r,o){
   const many=x.options.length>1,names=r.conflicts.map(c=>c.title);
-  d.innerHTML=`${header}<h2 id="nt-title">${r.blocked?'Você já está inscrito em outra atividade':'Você já tem um compromisso nesse dia'}</h2>
+  d.innerHTML=`${header}<h2 id="nt-title">${r.blocked?'Você já marcou outra atividade nesse horário':'Você já tem um compromisso nesse dia'}</h2>
   <p>Em <b>${esc(when(o))}</b>, a sua rotina já tem:</p><ul class="nt-conflicts">${r.conflicts.map(c=>`<li><b>${c.start}–${c.end}</b> ${esc(c.title)}</li>`).join('')}</ul>
   <p>${r.blocked?'As duas atividades são no mesmo horário. '+(many?'Escolha outra data.':'Fale com a coordenação.'):`Você pode manter ${names.length>1?'esses compromissos':'esse compromisso'}${many?' e escolher outra data':''}, ou colocar <b>${esc(x.title)}</b> no lugar, só nesse dia. Nas outras semanas nada muda.`}</p>
   <p class="ag-error" role="alert" hidden></p><div class="ag-actions nt-actions"><button type="button" id="nt-keep">${r.blocked?'Voltar às datas':many?'Manter meu compromisso e escolher outra data':'Manter meu compromisso'}</button>${r.blocked?'':'<button type="button" class="ag-primary" id="nt-swap">Trocar só nesse dia</button>'}</div>`;
@@ -102,7 +129,7 @@ function choose(x,opts={}){
  }
  function done(o){
   answered=true;
-  d.innerHTML=`${header}<h2 id="nt-title">${opts.change?'Data trocada!':'Inscrição confirmada!'}</h2><p><b>${esc(x.title)}</b> está na sua rotina:</p><p class="nt-done">${esc(when(o))}${o.place?'<br>'+esc(o.place):''}</p><p class="micro">Para ver os detalhes ou trocar a data, toque na atividade no Quadro semanal.</p>
+  d.innerHTML=`${header}<h2 id="nt-title">${opts.change?'Dia atualizado no seu calendário!':'Pronto, marcamos no seu calendário! 📅'}</h2><p>${opts.change?'':'Obrigado por avisar. '}<b>${esc(x.title)}</b> está na sua rotina para você não esquecer:</p><p class="nt-done">${esc(when(o))}${o.place?'<br>'+esc(o.place):''}</p><p class="micro">Para ver os detalhes ou trocar a data, toque na atividade no Quadro semanal.</p>
   <div class="ag-actions nt-actions"><button type="button" id="nt-board">Ver no Quadro</button><button type="button" class="ag-primary" id="nt-close">Fechar</button></div>`;
   d.querySelector('#nt-close').addEventListener('click',finish);
   d.querySelector('#nt-board').addEventListener('click',async()=>{week=weekOf(o.day);view='calendar';try{await loadCalendar();}catch(_){}render();window.scrollTo(0,0);finish();});
@@ -117,7 +144,7 @@ function choose(x,opts={}){
    markNow(x.id);await refresh(o,r.moved);done(o);
   }catch(e){error((e&&e.message)||'Não foi possível confirmar. Tente de novo.');buttons.forEach(b=>{b.disabled=false;});}
  }
- list();if(!d.open)d.showModal();
+ if(opts.change)list();else ask();if(!d.open)d.showModal();
  if(!free)answer(x.id,'seen').catch(()=>{});
 }
 // A rotina mudou no servidor: recarrega e, se algum estudo saiu do horário, reorganiza aquela semana.
@@ -174,8 +201,8 @@ window.noticesView=function(){
  const d=ad.data,at=r=>`data-id="${esc(r.id)}"`;
  const body=ad.error?`<div class="notice danger">${esc(ad.error)}</div>${button('Tentar de novo','notice-reload','secondary')}`:!d?'<section class="card"><p>Carregando avisos…</p></section>':
  d.rows.length?`<section class="nt-list">${d.rows.map(r=>`<article class="card nt-card"><div class="nt-card-main"><p class="nt-tags">${tag(KIND[r.kind].icon+' '+KIND[r.kind].label)} ${tag(STATUS[r.status][0],STATUS[r.status][1])}</p><h2>${esc(r.title)}</h2><p class="nt-excerpt">${esc(r.body.length>160?r.body.slice(0,160)+'…':r.body)}</p><p class="micro">${esc(audience(r))} · ${r.end?'de '+br(r.start)+' a '+br(r.end):'desde '+br(r.start)+', até cada aluno ler'} · por ${esc(r.by)}</p>${r.options.length?`<ul class="nt-dates">${r.options.map(o=>`<li><b>${o.count}</b> ${esc(when(o))}${o.place?' · '+esc(o.place):''}</li>`).join('')}</ul>`:''}</div>
- <div class="nt-count"><strong>${r.read} de ${r.total}</strong><span>${r.kind==='ciencia'?'deram ciência':r.kind==='inscricao'?'inscritos':'confirmaram'}</span><small>${r.seen} abriram</small></div>
- <div class="nt-buttons">${button(r.kind==='inscricao'?'Quem se inscreveu':'Quem leu','notice-receipts','secondary',at(r))}${button('Ver como o aluno','notice-preview','secondary',at(r))}${button(r.status==='ended'?'Editar e reenviar':'Editar','notice-edit','secondary',at(r))}${r.status!=='ended'?button('Encerrar','notice-end','secondary',at(r)):''}${button('Apagar','notice-delete','secondary danger-text',at(r))}</div></article>`).join('')}</section>`:'<section class="card"><p>Nenhum aviso enviado ainda. Use "Criar aviso" para enviar o primeiro.</p></section>';
+ <div class="nt-count"><strong>${r.read} de ${r.total}</strong><span>${r.kind==='ciencia'?'deram ciência':r.kind==='inscricao'?'informaram o dia':'confirmaram'}</span><small>${r.seen} abriram</small></div>
+ <div class="nt-buttons">${button(r.kind==='inscricao'?'Quem informou o dia':'Quem leu','notice-receipts','secondary',at(r))}${button('Ver como o aluno','notice-preview','secondary',at(r))}${button(r.status==='ended'?'Editar e reenviar':'Editar','notice-edit','secondary',at(r))}${r.status!=='ended'?button('Encerrar','notice-end','secondary',at(r)):''}${button('Apagar','notice-delete','secondary danger-text',at(r))}</div></article>`).join('')}</section>`:'<section class="card"><p>Nenhum aviso enviado ainda. Use "Criar aviso" para enviar o primeiro.</p></section>';
  return head('Avisos aos alunos','Crie um pop-up que abre quando o aluno entra no programa e acompanhe quem já leu.',button('Criar aviso','notice-new','primary'))+body;
 };
 // v3.41.0: "Destinatários" numa seção só, em três níveis: Todas as turmas → turma → aluno.
@@ -257,7 +284,7 @@ async function openForm(row){
  const slots=()=>[...box.children].map(r=>({id:r.dataset.id||'',day:r.querySelector('[data-f=day]').value,start:r.querySelector('[data-f=start]').value,end:r.querySelector('[data-f=end]').value,place:r.querySelector('[data-f=place]').value}));
  const addSlot=(o,count)=>{
   const r=document.createElement('div');r.className='nt-slot';r.dataset.id=o.id||'';
-  r.innerHTML=`<label>Data<input type="date" data-f="day" value="${esc(o.day)}" ${count?'disabled':''}><small></small></label><label>Início<input type="time" data-f="start" value="${esc(o.start)}" ${count?'disabled':''}></label><label>Fim<input type="time" data-f="end" value="${esc(o.end)}" ${count?'disabled':''}></label><label>Local (opcional)<input data-f="place" maxlength="120" value="${esc(o.place||'')}" ${count?'disabled':''}></label>${count?`<span class="micro">${count} inscrito(s)</span>`:'<button type="button" aria-label="Tirar esta data">Tirar</button>'}`;
+  r.innerHTML=`<label>Data<input type="date" data-f="day" value="${esc(o.day)}" ${count?'disabled':''}><small></small></label><label>Início<input type="time" data-f="start" value="${esc(o.start)}" ${count?'disabled':''}></label><label>Fim<input type="time" data-f="end" value="${esc(o.end)}" ${count?'disabled':''}></label><label>Local (opcional)<input data-f="place" maxlength="120" value="${esc(o.place||'')}" ${count?'disabled':''}></label>${count?`<span class="micro">${count} aluno(s) marcaram</span>`:'<button type="button" aria-label="Tirar esta data">Tirar</button>'}`;
   const day=r.querySelector('[data-f=day]'),name=()=>{r.querySelector('small').textContent=weekday(day.value);};name();day.addEventListener('change',name);
   r.querySelector('button')?.addEventListener('click',()=>{touched=true;r.remove();sync();});r.addEventListener('input',()=>{touched=true;});box.append(r);
  };
@@ -290,20 +317,20 @@ acts['notice-edit']=el=>{const r=rowOf(el);if(r)return openForm(r);};
 acts['notice-preview']=el=>{const r=rowOf(el);if(r)show(r,true);};
 acts['notice-reload']=()=>{ad.error='';ad.data=null;render();};
 acts['notice-end']=async el=>{const r=rowOf(el);if(!r||!confirm('Encerrar "'+r.title+'"? Ele para de abrir para os alunos; as confirmações ficam guardadas.'))return;ad.data=await api('/api/notices/end',{id:r.id});render();toast('Aviso encerrado.');};
-acts['notice-delete']=async el=>{const r=rowOf(el);if(!r||!confirm('Apagar "'+r.title+'" e as respostas dos alunos? '+(r.kind==='inscricao'?'A atividade sai da rotina de quem se inscreveu. ':'')+'Não dá para desfazer.'))return;ad.data=await api('/api/notices/delete',{id:r.id});render();toast('Aviso apagado.');};
+acts['notice-delete']=async el=>{const r=rowOf(el);if(!r||!confirm('Apagar "'+r.title+'" e as respostas dos alunos? '+(r.kind==='inscricao'?'A atividade sai da rotina de quem informou o dia. ':'')+'Não dá para desfazer.'))return;ad.data=await api('/api/notices/delete',{id:r.id});render();toast('Aviso apagado.');};
 acts['notice-receipts']=async el=>receiptsWindow(await api('/api/notices/receipts',{id:el.dataset.id}));
 function receiptsWindow(r){
  const en=r.kind==='inscricao',d=dialog('nt-receipts','dialog-wide nt-receipts'),read=r.rows.filter(x=>en?x.choice:x.readAt).length;d.setAttribute('aria-labelledby','nt-rc-title');
- const state=x=>en&&x.choice?['Inscrito','done']:!en&&x.readAt?['Confirmou','done']:x.views?['Abriu, sem confirmar','warning']:['Ainda não abriu','danger'];
- d.innerHTML=`<div class="dialog-head"><h2 id="nt-rc-title">${en?'Quem se inscreveu':'Quem leu'}: ${esc(r.title)}</h2><form method="dialog"><button class="secondary">Fechar</button></form></div><p>${read} de ${r.rows.length} aluno(s) ${r.kind==='ciencia'?'deram ciência':en?'se inscreveram':'confirmaram a leitura'}.</p><div class="actions"><button type="button" class="secondary" id="nt-csv">Exportar CSV</button></div>
- <div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Turma</th><th>Situação</th><th>Vezes que abriu</th>${en?'<th>Data escolhida</th><th><span class="sr-only">Ações</span></th>':'<th>Confirmou em</th>'}</tr></thead><tbody>${r.rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.classes.join(', ')||'Sem turma')}</td><td>${tag(...state(x))}${x.hidden?' '+tag('Não quer ver de novo'):''}</td><td>${x.views}</td>${en?`<td>${x.choice?esc(when(x.choice)):'—'}</td><td>${x.choice?`<button type="button" class="secondary danger-text" data-cancel="${esc(x.id)}">Cancelar inscrição</button>`:''}</td>`:`<td>${fmt(x.readAt)}</td>`}</tr>`).join('')}</tbody></table></div>`;
+ const state=x=>en&&x.choice?['Informou o dia','done']:en&&x.hidden?['Não vai participar','warning']:!en&&x.readAt?['Confirmou','done']:x.views?['Abriu, sem confirmar','warning']:['Ainda não abriu','danger'];
+ d.innerHTML=`<div class="dialog-head"><h2 id="nt-rc-title">${en?'Quem informou o dia':'Quem leu'}: ${esc(r.title)}</h2><form method="dialog"><button class="secondary">Fechar</button></form></div><p>${read} de ${r.rows.length} aluno(s) ${r.kind==='ciencia'?'deram ciência':en?'informaram o dia':'confirmaram a leitura'}.</p><div class="actions"><button type="button" class="secondary" id="nt-csv">Exportar CSV</button></div>
+ <div class="table-wrap"><table><thead><tr><th>Aluno</th><th>Turma</th><th>Situação</th><th>Vezes que abriu</th>${en?'<th>Dia informado</th><th><span class="sr-only">Ações</span></th>':'<th>Confirmou em</th>'}</tr></thead><tbody>${r.rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.classes.join(', ')||'Sem turma')}</td><td>${tag(...state(x))}${x.hidden&&!en?' '+tag('Não quer ver de novo'):''}</td><td>${x.views}</td>${en?`<td>${x.choice?esc(when(x.choice)):'—'}</td><td>${x.choice?`<button type="button" class="secondary danger-text" data-cancel="${esc(x.id)}">Tirar do calendário</button>`:''}</td>`:`<td>${fmt(x.readAt)}</td>`}</tr>`).join('')}</tbody></table></div>`;
  d.querySelector('#nt-csv').addEventListener('click',()=>{
-  const c=v=>{const s=String(v??'');return '"'+(/^[=+\-@]/.test(s)?"'":'')+s.replace(/"/g,'""')+'"';},lines=[['Aluno','Turma','Situação','Vezes que abriu',en?'Data escolhida':'Confirmou em'].map(c).join(';')].concat(r.rows.map(x=>[x.name,x.classes.join(', '),state(x)[0],x.views,en?(x.choice?when(x.choice)+(x.choice.place?' · '+x.choice.place:''):''):x.readAt?fmt(x.readAt):''].map(c).join(';')));
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=en?'inscricoes.csv':'leitura-do-aviso.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+  const c=v=>{const s=String(v??'');return '"'+(/^[=+\-@]/.test(s)?"'":'')+s.replace(/"/g,'""')+'"';},lines=[['Aluno','Turma','Situação','Vezes que abriu',en?'Dia informado':'Confirmou em'].map(c).join(';')].concat(r.rows.map(x=>[x.name,x.classes.join(', '),state(x)[0],x.views,en?(x.choice?when(x.choice)+(x.choice.place?' · '+x.choice.place:''):''):x.readAt?fmt(x.readAt):''].map(c).join(';')));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=en?'dias-informados.csv':'leitura-do-aviso.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
  });
  d.querySelectorAll('[data-cancel]').forEach(b=>b.addEventListener('click',async()=>{
-  const who=r.rows.find(y=>y.id===b.dataset.cancel);if(!confirm('Cancelar a inscrição de '+who.name+'? A atividade sai da rotina e o aviso volta a abrir para escolher outra data.'))return;
-  b.disabled=true;try{const fresh=await api('/api/notices/cancel-enrollment',{id:r.id,user:who.id});ad.data=await api('/api/notices/list',{});render();receiptsWindow(fresh);toast('Inscrição cancelada.');}catch(e){b.disabled=false;toast(e.message||'Não foi possível cancelar.',true);}
+  const who=r.rows.find(y=>y.id===b.dataset.cancel);if(!confirm('Tirar o dia informado por '+who.name+'? A atividade sai da rotina dele e o aviso volta a abrir para ele informar o dia.'))return;
+  b.disabled=true;try{const fresh=await api('/api/notices/cancel-enrollment',{id:r.id,user:who.id});ad.data=await api('/api/notices/list',{});render();receiptsWindow(fresh);toast('Dia retirado do calendário do aluno.');}catch(e){b.disabled=false;toast(e.message||'Não foi possível cancelar.',true);}
  }));
  if(!d.open)d.showModal();
 }

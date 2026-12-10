@@ -158,7 +158,7 @@ def _clean_options(app, c, data, notice_id):
         kept = {o['id']: o for o in out}
         for option_id in taken:
             if kept.get(option_id) != old.get(option_id):
-                raise ValueError('Já há alunos inscritos numa das datas que você mudou ou tirou. Mantenha essa data e acrescente outra, ou cancele as inscrições em "Quem leu".')
+                raise ValueError('Já há alunos que marcaram uma das datas que você mudou ou tirou. Mantenha essa data e acrescente outra, ou tire o dia desses alunos em "Quem informou o dia".')
     return out
 
 
@@ -188,6 +188,9 @@ def mine(app, c, user):
                 'allowHide': bool(r['allow_hide']), 'by': names.get(r['created_by'], 'Coordenação')}
         if r['kind'] == 'inscricao':
             item['options'] = [o for o in _options_of(app, c, r['id']) if _future(o)]
+            # v3.44.0: quem respondeu "Não, não vou fazer" não vê mais esta inscrição.
+            if read and read['hidden']:
+                continue
             if item['options'] and not _enrollment(app, c, r['id'], user['id']):
                 items.append(item)
         elif _pending(r, read):
@@ -197,17 +200,17 @@ def mine(app, c, user):
 
 def answer(app, c, user, data):
     """seen: a janela abriu. read: confirmou a leitura ou deu ciência. hide: confirmou e não quer ver de novo (só lembrete).
-    enroll: escolheu uma data da inscrição."""
+    enroll: escolheu uma data da inscrição. decline (v3.44.0): na inscrição, "Não, não vou fazer"; o aviso não volta."""
     notice_id, action = str(data.get('id') or ''), str(data.get('action') or '')
-    if action not in ('seen', 'read', 'hide', 'enroll'):
+    if action not in ('seen', 'read', 'hide', 'enroll', 'decline'):
         raise ValueError('Resposta inválida.')
     row = next((r for r, _ in _for_student(app, c, user) if r['id'] == notice_id), None)
     if row is None:
         raise ValueError('Este aviso não está mais disponível.')
     if action == 'hide' and (row['kind'] != 'lembrete' or not row['allow_hide']):
         raise ValueError('Este aviso continua aparecendo durante o período.')
-    if (action == 'enroll') != (row['kind'] == 'inscricao') and action != 'seen':
-        raise ValueError('Escolha uma das datas para confirmar a inscrição.' if row['kind'] == 'inscricao' else 'Resposta inválida.')
+    if (action in ('enroll', 'decline')) != (row['kind'] == 'inscricao') and action != 'seen':
+        raise ValueError('Escolha uma das datas para marcar no calendário.' if row['kind'] == 'inscricao' else 'Resposta inválida.')
     result = {'ok': True}
     if action == 'enroll':
         option = next((o for o in _options_of(app, c, notice_id) if o['id'] == data.get('option') and _future(o)), None)
@@ -225,7 +228,7 @@ def answer(app, c, user, data):
     else:
         app.db.execute(c, "UPDATE hmay_notice_reads SET read_at=CASE WHEN read_at='' THEN ? ELSE read_at END WHERE notice_id=? AND user_id=?",
                        (now, notice_id, user['id']))
-        if action == 'hide':
+        if action in ('hide', 'decline'):
             app.db.execute(c, 'UPDATE hmay_notice_reads SET hidden=1 WHERE notice_id=? AND user_id=?', (notice_id, user['id']))
     return result
 
@@ -305,7 +308,7 @@ def save(app, c, user, data):
         before = _existing(app, c, data)
         people = [r['user_id'] for r in app.db.execute(c, 'SELECT user_id FROM hmay_notice_enrollments WHERE notice_id=?', (row_id,)).fetchall()]
         if people and row['kind'] != 'inscricao':
-            raise ValueError('Já há alunos inscritos nesta atividade; o tipo não pode mudar.')
+            raise ValueError('Já há alunos que marcaram um dia nesta atividade; o tipo não pode mudar.')
         if people and before['title'] != row['title']:
             for user_id in people:
                 _rename(app, c, user_id, row_id, row['title'])
@@ -342,7 +345,7 @@ def cancel_enrollment(app, c, user, data):
     row, target = _existing(app, c, data), str(data.get('user') or '')
     app.require_target(user, target, c)
     if not _enrollment(app, c, row['id'], target):
-        raise ValueError('Este aluno não está inscrito.')
+        raise ValueError('Este aluno não informou um dia.')
     _leave_routine(app, c, target, row['id'])
     app.db.execute(c, 'DELETE FROM hmay_notice_enrollments WHERE notice_id=? AND user_id=?', (row['id'], target))
     app.db.execute(c, "UPDATE hmay_notice_reads SET read_at='' WHERE notice_id=? AND user_id=?", (row['id'], target))

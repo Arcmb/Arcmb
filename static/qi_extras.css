@@ -679,3 +679,12 @@ button.grid-event.fixed.fx-edit:hover,button.grid-event.fixed.fx-edit:focus-visi
 .ag-actions .fx-restore{margin-right:auto;color:#8f2f42}
 .lv-study{white-space:nowrap}.lv-study strong{margin-right:4px}
 @media print{.wk-hours,.fx-hint,.fx-pen,.fx-list-edit{display:none!important}}
+/* v3.44.0: pergunta antes das datas da inscrição */
+.nt-dialog .nt-act{color:#5b3f9e}
+.nt-say{margin:4px 0 12px;font-size:1rem;color:#3b2026;white-space:pre-line}
+.nt-act-line{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:#f6f2fd;color:#3b2a66}
+.nt-ask{display:grid;gap:8px;margin-top:6px}
+.nt-ask button{min-height:48px;width:100%;border:1px solid #ecd2d7;border-radius:12px;background:#fff;color:#3b2026;font-weight:600;text-align:center}
+.nt-ask button:hover{border-color:#b65362}
+.nt-ask button.ag-primary{border:0;color:#fff}
+.nt-ask [data-ask=no]{color:#6e6c81;font-weight:500}
