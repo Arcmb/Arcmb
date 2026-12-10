@@ -230,6 +230,9 @@ def save_week_agenda(profile, data):
     result['settings']['weekAgenda'] = {'entries': entries, 'schoolConfig': school_config, 'savedAt': P.now().isoformat()}
     # Os horários marcados como livres definem o tempo de estudo (v3.35.0): ver planner.marked_free_limits.
     result['settings']['useMarkedFree'] = True
+    # v3.43.0: os ajustes "Sempre" feitos pela coordenação no Quadro continuam valendo.
+    from fixed_adjust import reapply
+    reapply(result)
     if result.get('planMeta'):
         result['planMeta']['dirty'] = True
     free_minutes = sum(P.minute(r['end']) - P.minute(r['start']) for a in availability for r in a['ranges'])

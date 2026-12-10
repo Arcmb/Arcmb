@@ -155,11 +155,15 @@ def occurs(f,d):
     if d<f['anchor'] or f.get('until') and d>f['until'] or date(d).weekday() not in f['days']:return False
     return f['recurrence']=='weekly' or ((date(week(d))-date(week(f['anchor']))).days//7)%2==0
 
+def _replaced(p,f,d):
+    # v3.43.0: ajuste "só neste dia" feito pela coordenação; o compromisso de sempre não aparece nessa data.
+    return any(x['date']==d and isinstance(x.get('replaces'),dict) and (x['replaces'].get('id')==f['id'] or (x['replaces'].get('title')==f['title'] and x['replaces'].get('start')==f['start'] and x['replaces'].get('end')==f['end'])) for x in p['exceptions'])
+
 def fixed_on(p,d):
     result=[]
     for f in p['fixed']:
         for offset in (-2,-1,0,1):
-            if not occurs(f,add(d,offset)):continue
+            if not occurs(f,add(d,offset)) or _replaced(p,f,add(d,offset)):continue
             start,end=minute(f['start']),minute(f['end'])
             if end<=start:end+=1440
             a,b=offset*1440+start-f['before'],offset*1440+end+f['after']
@@ -391,6 +395,9 @@ def action(p,op,data):
     elif op=='review_request':
         from first_access import add_review
         return add_review(p,data)
+    elif op=='fixed_adjust':
+        from fixed_adjust import adjust
+        return adjust(p,data)
     elif op=='routine':
         p['settings'].update(data['settings']);p['availability']=data['availability']
     elif op in ('subject','fixed','exception'):
