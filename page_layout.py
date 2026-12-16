@@ -26,7 +26,8 @@ def layouts(app, c):
     """Todos os layouts salvos: {'home:aluno': {'order': [...], 'sizes': {...}}, ...}."""
     SY.schema(app, c)
     out = {}
-    for row in app.db.execute(c, "SELECT key,value FROM hmay_settings WHERE key LIKE 'layout:%'").fetchall():
+    # O padrão do LIKE vai como parâmetro: um % escrito na consulta é recusado pelo Postgres (psycopg), embora passe no SQLite.
+    for row in app.db.execute(c, 'SELECT key,value FROM hmay_settings WHERE key LIKE ?', ('layout:%',)).fetchall():
         try:
             value = json.loads(row['value'])
         except (TypeError, ValueError):
@@ -39,7 +40,7 @@ def layouts(app, c):
 def ui_settings(app, c):
     SY.schema(app, c)
     out = {}
-    for row in app.db.execute(c, "SELECT key,value FROM hmay_settings WHERE key LIKE 'ui:%'").fetchall():
+    for row in app.db.execute(c, 'SELECT key,value FROM hmay_settings WHERE key LIKE ?', ('ui:%',)).fetchall():
         name = row['key'][len('ui:'):]
         if name in UI_OPTIONS and row['value'] in UI_OPTIONS[name]:
             out[name] = row['value']

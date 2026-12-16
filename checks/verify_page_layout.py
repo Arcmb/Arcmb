@@ -4,6 +4,7 @@ A coordenação e o Master salvam o layout de uma página (ordem e largura dos b
 para todos; alunos leem, mas não alteram. Sempre num banco SQLite temporário.
 """
 from pathlib import Path
+import ast
 import tempfile
 
 import page_layout as LAYOUT
@@ -26,7 +27,23 @@ def refused(fn, needle, exc=ValueError):
     raise AssertionError(f'Expected refusal containing: {needle}')
 
 
+def literal_percent(source):
+    """Linhas com % escrito direto no SQL de um execute(): o Postgres (psycopg) recusa, o SQLite dos testes aceita."""
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'execute':
+            for arg in node.args[:2]:
+                texts = [x.value for x in ast.walk(arg) if isinstance(x, ast.Constant) and isinstance(x.value, str)]
+                if any('%' in x and x.lstrip()[:6].upper() in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') for x in texts):
+                    lines.append(node.lineno)
+    return lines
+
+
 def main():
+    # v3.44.1: salvar a organização das páginas dava 503 em produção por causa de LIKE 'layout:%'.
+    require(literal_percent("app.db.execute(c, \"SELECT 1 FROM t WHERE k LIKE 'a:%'\")") == [1], 'The scan finds the old defect.')
+    bad = {p.name: found for p in sorted(ROOT.glob('*.py')) if (found := literal_percent(p.read_text(encoding='utf-8')))}
+    require(not bad, f'Literal % in SQL fails on Postgres; pass the pattern as a parameter: {bad}')
     with tempfile.TemporaryDirectory() as tmp:
         app = App({'LOCAL_TEST': '1', 'LOCAL_DB': str(Path(tmp) / 'layout.sqlite3'), 'MASTER_USERNAME': 'arcmb',
                    'MASTER_PASSWORD': 'MasterTest991!', 'SECRET_KEY': 'x' * 48, 'ALLOWED_HOSTS': 'testserver'})
