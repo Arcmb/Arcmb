@@ -72,7 +72,7 @@
    '<div><h3>Consultar ano</h3><div class="academic-year-control"><label>Ano em exibição<select id="school-year-view">'+years+'</select></label>'+button('Ver este ano','school-year-view','secondary')+'</div><p class="micro">Muda só o que você vê. Nada muda para os alunos.</p></div>'+
    '<div><h3>Ano letivo novo</h3>'+newYearBlock(d)+'</div>'+
    autoLinkBlock(d)+
-   '<div><h3>Senha provisória</h3><div class="academic-year-control"><label>Validade (dias)<input id="school-year-days" type="number" min="1" max="60" value="'+esc(d.provisionalDays)+'"></label>'+button('Salvar validade','school-year-days','secondary')+'</div><p class="micro">Vale para as senhas provisórias criadas a partir de agora. Senha padrão dos alunos cadastrados pela importação: <strong>'+esc(d.defaultPassword)+'</strong>.</p></div>'+
+   '<div><h3>Senha provisória</h3><div class="academic-year-control"><label>Validade (dias)<input id="school-year-days" type="number" min="1" max="60" value="'+esc(d.provisionalDays)+'"></label>'+button('Salvar validade','school-year-days','secondary')+'</div><p class="micro">Vale para as senhas provisórias criadas a partir de agora. Cada aluno recebe uma senha diferente, que aparece na lista de acessos do cadastro.</p></div>'+
    '</div></section>';
  }
  if(typeof managementDashboardView==='function'){

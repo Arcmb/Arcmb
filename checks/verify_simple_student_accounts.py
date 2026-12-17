@@ -95,7 +95,7 @@ def main():
             require(status == ['new', 'new', 'duplicate', 'conflict', 'conflict'], f'Unexpected preview: {status}')
             require(app.db.execute(c, "SELECT COUNT(*) AS n FROM hmay_users WHERE role='aluno'").fetchone()['n'] == 0, 'Preview must not create accounts.')
 
-            result = simple_create_student_accounts(app, c, owner, students, 'Temporaria991!')
+            result = simple_create_student_accounts(app, c, owner, students)
             require(result['summary']['created'] == 2, 'Two students should be created.')
             require({x['username'] for x in result['created']} == {'ana.souza.2024015', 'bruno.lima.2024016'}, 'Logins must follow the pattern.')
             rows = app.db.execute(c, "SELECT username,role,active,must_change,password FROM hmay_users WHERE role='aluno'").fetchall()
@@ -103,12 +103,12 @@ def main():
             require(all(r['password'] != 'Temporaria991!' for r in rows), 'Passwords must be hashed.')
             require(app.db.execute(c, "SELECT COUNT(*) AS n FROM hmay_provisional").fetchone()['n'] >= 2, 'Provisional expiry must start.')
 
-            again = simple_create_student_accounts(app, c, owner, students[:2], 'OutraSenha991!')
+            again = simple_create_student_accounts(app, c, owner, students[:2])
             require(again['summary']['created'] == 0 and again['summary']['existing'] == 2, 'Re-sending the list must not duplicate accounts.')
             twin = simple_student_preview(app, c, owner, [{'line': 2, 'name': 'Bruno Lima', 'matricula': '999'}])
             require(twin['items'][0]['status'] == 'conflict', 'A same-year homonym with another matricula must be reviewed, not created.')
             try:
-                simple_create_student_accounts(app, c, {'id': 'x', 'role': 'especial'}, students[:1], 'Temporaria991!')
+                simple_create_student_accounts(app, c, {'id': 'x', 'role': 'especial'}, students[:1])
             except PermissionError:
                 pass
             else:
@@ -135,7 +135,7 @@ def main():
             require(plan['items'][2]['turma'] == 'Qi Med 01', 'Aliases must resolve to the official class name.')
             require('não está cadastrada' in plan['items'][3]['reason'], 'Unknown classes must be flagged.')
             require(plan['items'][6]['status'] == 'duplicate', 'A repeated row for the same class must be ignored.')
-            done = simple_create_student_accounts(app, c, owner, moves, 'Temporaria991!')
+            done = simple_create_student_accounts(app, c, owner, moves)
             require(done['summary']['created'] == 1 and done['summary']['linked'] == 2, f'Unexpected class result: {done["summary"]}')
             davi = done['created'][0]['id']
             ana = next(x['id'] for x in result['created'] if x['username'] == 'ana.souza.2024015')
@@ -156,7 +156,7 @@ def main():
                 {'line': 2, 'name': 'Davi Reis', 'matricula': '3001', 'turma': 'Qi Med 02', 'acao': 'Cancelamento'},
                 {'line': 3, 'name': 'Ana Carolina Souza', 'matricula': '2024015', 'turma': '', 'acao': 'cancelar'},
                 {'line': 4, 'name': 'Zeca Nunes', 'matricula': '4001', 'turma': 'Qi Med 01', 'acao': 'Cancelamento'},
-            ], None)
+            ])
             require(cancel['summary']['canceled'] == 2 and cancel['summary']['conflicts'] == 1, f'Unexpected cancel result: {cancel["summary"]}')
             classes = student_classes_by_user(app, c)
             require(classes.get(davi) == ['Qi Med 01'] and not classes.get(ana), 'Cancellations must remove only the requested classes.')

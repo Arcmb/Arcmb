@@ -1,7 +1,7 @@
 """Cadastro automático na importação de resultados (regras da v3.20.0).
 
-Login primeironome.ultimonomeN (N = número sequencial do aluno), senha provisória padrão
-qivestibulares + ano vigente, validade escolhida pela gestão, matrícula no ano vigente com a
+Login primeironome.ultimonomeN (N = número sequencial do aluno), senha provisória diferente para
+cada aluno (v3.45.0), validade escolhida pela gestão, matrícula no ano vigente com a
 turma do arquivo e vínculo automático com o único cadastro do ano anterior de mesmo nome.
 """
 from pathlib import Path
@@ -53,7 +53,10 @@ def main():
             require(result['summary']['created'] == 3, 'Three unique students should be created.')
             require(result['summary']['duplicateRows'] == 1, 'Repeated normalized name should be ignored.')
             require(result['summary']['conflicts'] == 0, 'The test batch should have no conflicts.')
-            require(result['password'] == 'qivestibulares2027', 'Default password follows the current academic year.')
+            require('password' not in result, 'There is no password shared by the whole batch.')
+            passwords = [x['password'] for x in result['created']]
+            require(len(set(passwords)) == 3 and all(re.fullmatch(r'[a-hjkmnp-z][a-hjkmnp-z2-9]{9}', x) for x in passwords),
+                    f'Each student receives an own random password: {passwords}')
             by_name = {item['name']: item for item in result['created']}
             for name, item in by_name.items():
                 require(re.fullmatch(r'[a-z0-9]+\.[a-z0-9]+\d+', item['username']), f'Login pattern first.lastN expected: {item["username"]}')
@@ -68,8 +71,9 @@ def main():
             for item in result['created']:
                 row = app.db.execute(c, 'SELECT * FROM hmay_users WHERE id=?', (item['id'],)).fetchone()
                 require(row['role'] == 'aluno' and row['active'] == 1 and row['must_change'] == 1, 'Active student with forced password change.')
-                require(password_ok('qivestibulares2027', row['password']), 'Default password must work for the first access.')
-                require(row['password'] != 'qivestibulares2027', 'Password is stored as a hash.')
+                require(password_ok(item['password'], row['password']), 'The own password works for the first access.')
+                require(not any(password_ok(x, row['password']) for x in passwords if x != item['password']), 'The password of another student does not work.')
+                require(item['password'] not in row['password'], 'Password is stored as a hash.')
                 year = app.db.execute(c, 'SELECT active_year FROM hmay_academic_year WHERE user_id=?', (item['id'],)).fetchone()['active_year']
                 require(int(year) == 2027, 'New students are enrolled in the current academic year.')
                 expires = app.db.execute(c, 'SELECT expires_at FROM hmay_provisional WHERE user_id=?', (item['id'],)).fetchone()['expires_at']
@@ -106,7 +110,7 @@ def main():
         require(marker in js, f'Missing bulk-account UI marker: {marker}')
     html = (Path(__file__).resolve().parents[1] / 'static' / 'app.html').read_text(encoding='utf-8')
     require('/static/result_import.js?v=' in html, 'Bulk importer cache key is missing.')
-    print('MEUCRONOGRAMA_BULK_STUDENT_ACCOUNTS_CHECK_OK: numbered logins, default password, validity, enrollment, class, previous-year link, duplicates and UI passed.', flush=True)
+    print('MEUCRONOGRAMA_BULK_STUDENT_ACCOUNTS_CHECK_OK: numbered logins, own passwords, validity, enrollment, class, previous-year link, duplicates and UI passed.', flush=True)
 
 
 if __name__ == '__main__':

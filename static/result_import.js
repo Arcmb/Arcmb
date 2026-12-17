@@ -84,7 +84,7 @@ document.addEventListener('change',async e=>{
   if(file.size>3000000)throw new Error('O arquivo excede o limite de 3 MB.');
   const encoded=await resultImportFileBase64(file);
   resultImportDraft={file:encoded,filename:file.name,date:'',replace:false,replaceMap:false,inspection:null,preview:null,token:null,mapping:{}};
-  resultImportLastSummary=null;resultImportBulkResult=null;resultImportBulkPassword='';resultImportReport=null;
+  resultImportLastSummary=null;resultImportBulkResult=null;resultImportReport=null;
   const name=$('#result-import-filename');if(name)name.textContent=file.name;
   const inspection=$('#result-import-inspection');if(inspection)inspection.innerHTML='';
   const preview=$('#result-import-preview');if(preview)preview.innerHTML='';
@@ -97,13 +97,12 @@ document.addEventListener('change',async e=>{
 // Aluno da lista que ainda não está matriculado no ano vigente é cadastrado, matriculado (com a
 // turma do arquivo) e recebe o resultado. Ao final, um relatório lista os alunos novos.
 let resultImportBulkResult=null;
-let resultImportBulkPassword='';
 let resultImportReport=null;
 
 function resultImportMergeCreated(total,part){
  const merged=total||{created:[],existing:[],conflicts:[],duplicateRows:0};
  merged.created.push(...(part.created||[]));merged.existing.push(...(part.existing||[]));merged.conflicts.push(...(part.conflicts||[]));
- merged.duplicateRows+=(part.duplicateRows||0);merged.password=part.password||merged.password;merged.academicYear=part.academicYear||merged.academicYear;merged.provisionalDays=part.provisionalDays||merged.provisionalDays;
+ merged.duplicateRows+=(part.duplicateRows||0);merged.academicYear=part.academicYear||merged.academicYear;merged.provisionalDays=part.provisionalDays||merged.provisionalDays;
  return merged;
 }
 
@@ -113,11 +112,11 @@ function resultImportBulkResultHtml(){
  const r=resultImportBulkResult;
  if(!r)return '';
  const conflicts=(r.conflicts||[]).slice(0,20).map(x=>`<li><strong>${esc(x.name)}</strong>: ${esc(x.reason)}</li>`).join('');
- return `<div class="notice ${(r.conflicts||[]).length?'warning':''}"><strong>${(r.created||[]).length} aluno(s) cadastrado(s) agora; ${(r.existing||[]).length} já matriculado(s); ${(r.conflicts||[]).length} para revisão.</strong>${conflicts?`<ul>${conflicts}</ul>`:''}</div>`;
+ return `<div class="notice ${(r.conflicts||[]).length?'warning':''}"><strong>${(r.created||[]).length} aluno(s) cadastrado(s) agora; ${(r.existing||[]).length} já matriculado(s); ${(r.conflicts||[]).length} para revisão.</strong>${conflicts?`<ul>${conflicts}</ul>`:''}${(r.created||[]).length?`<p>Cada aluno recebeu uma senha diferente. Baixe a lista agora: por segurança, estas senhas não aparecem de novo depois que você sair desta página.</p><div class="actions">${button('Baixar lista de acessos','result-import-bulk-download','secondary')}</div>`:''}</div>`;
 }
 
 function resultImportBulkAccountsPanel(){
- return `<section class="card" style="margin-top:1rem"><h3>Alunos sem cadastro</h3>${check('Cadastrar automaticamente os alunos não cadastrados ao confirmar a importação','result-import-auto-register',true)}<p class="micro">Cada aluno novo é matriculado no ano letivo vigente, na turma informada no arquivo, com o login <strong>nome.sobrenomeN</strong> (N = número do aluno) e a senha provisória padrão <strong>qivestibulares</strong> + ano letivo. A troca da senha é obrigatória no primeiro acesso e a senha vale pelo prazo definido pela gestão. Nomes repetidos no mesmo ano ficam para revisão.</p><div class="actions">${button('Cadastrar agora e atualizar a prévia','result-import-bulk-create','secondary')}</div><div id="result-import-bulk-result">${resultImportBulkResultHtml()}</div></section>`;
+ return `<section class="card" style="margin-top:1rem"><h3>Alunos sem cadastro</h3>${check('Cadastrar automaticamente os alunos não cadastrados ao confirmar a importação','result-import-auto-register',true)}<p class="micro">Cada aluno novo é matriculado no ano letivo vigente, na turma informada no arquivo, com o login <strong>nome.sobrenomeN</strong> (N = número do aluno) e uma <strong>senha provisória só dele</strong>, que aparece na lista de acessos ao final. A troca da senha é obrigatória no primeiro acesso e a senha vale pelo prazo definido pela gestão. Nomes repetidos no mesmo ano ficam para revisão.</p><div class="actions">${button('Cadastrar agora e atualizar a prévia','result-import-bulk-create','secondary')}</div><div id="result-import-bulk-result">${resultImportBulkResultHtml()}</div></section>`;
 }
 
 async function resultImportAutoRegister(){
@@ -125,13 +124,15 @@ async function resultImportAutoRegister(){
  const base=resultImportPayload();
  const rows=Number(resultImportDraft.inspection?.rows||0)||1;
  let offset=0,aggregate=null;
+ // v3.45.0: cada senha só existe nesta resposta; o que já foi criado fica guardado mesmo se uma etapa seguinte falhar.
+ const earlier=resultImportBulkResult?.created||[],earlierIds=new Set(earlier.map(x=>x.id));
  while(offset<rows){
   const part=await api('/api/accounts/bulk-from-results',{file:base.file,filename:base.filename,date:base.date,schoolYear:base.schoolYear,offset,limit:25});
   aggregate=resultImportMergeCreated(aggregate,part);
+  resultImportBulkResult={...aggregate,created:[...earlier,...aggregate.created],existing:aggregate.existing.filter(x=>!earlierIds.has(x.id))};
   const next=Number(part.batch?.nextOffset);offset=Number.isFinite(next)&&next>offset?next:rows;
   if(part.batch?.done)break;
  }
- resultImportBulkResult=aggregate;resultImportBulkPassword=aggregate?.password||'';
  // Nova prévia: as contas criadas passam a ser vinculadas pelo nome.
  const inspection=resultImportDraft.inspection;
  const previewPayload={...base,mapping:{}};
@@ -140,7 +141,7 @@ async function resultImportAutoRegister(){
  const inspectionBox=$('#result-import-inspection');if(inspectionBox)inspectionBox.innerHTML=resultImportInspection(inspection);
  const previewBox=$('#result-import-preview');if(previewBox)previewBox.innerHTML=resultImportPreview(preview);
  if(typeof refreshAccounts==='function'){try{await refreshAccounts();}catch(_){}}
- return aggregate;
+ return resultImportBulkResult;
 }
 
 // v3.22.0: aluno novo sem turma no arquivo é matriculado assim mesmo; a turma é indicada depois.
@@ -153,9 +154,9 @@ function resultImportReportHtml(){
  if(!r)return '';
  const s=r.summary||{},created=r.created||[];
  const registered=Number(s.new||0)+Number(s.updated||0);
- const rows=created.map(x=>`<tr><td>${esc(x.name)}</td><td><strong>${esc(x.username)}</strong></td><td>${esc(x.turma||x.groupInFile||'—')}</td><td>${esc(resultImportUntilLabel(x))}</td></tr>`).join('');
+ const rows=created.map(x=>`<tr><td>${esc(x.name)}</td><td><strong>${esc(x.username)}</strong></td><td><code class="new-password">${esc(x.password||'—')}</code></td><td>${esc(x.turma||x.groupInFile||'—')}</td><td>${esc(resultImportUntilLabel(x))}</td></tr>`).join('');
  const review=(r.conflicts||[]).map(x=>`<li><strong>${esc(x.name)}</strong>: ${esc(x.reason)}</li>`).join('');
- return `<section class="card result-import-report"><p class="eyebrow">RELATÓRIO DA IMPORTAÇÃO</p><h2>Importação concluída</h2><div class="stats"><div class="stat"><strong>${registered}</strong><span>resultado(s) cadastrado(s)</span></div><div class="stat"><strong>${created.length}</strong><span>aluno(s) novo(s) matriculado(s)${r.academicYear?' em '+esc(r.academicYear):''}</span></div></div>${created.length?`<p class="micro">Senha provisória dos alunos novos: <strong>${esc(r.password||'')}</strong>. Troca obrigatória no primeiro acesso.</p><div class="table-wrap"><table><thead><tr><th>Nome completo</th><th>Login gerado</th><th>Turma</th><th>Senha válida até</th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions">${button('Baixar lista de acessos','result-import-bulk-download','secondary')}</div>`:'<p>Nenhum aluno novo foi cadastrado nesta importação.</p>'}${review?`<div class="notice warning"><strong>Para revisão:</strong><ul>${review}</ul></div>`:''}${resultImportNoClassHtml(created)}</section>`;
+ return `<section class="card result-import-report"><p class="eyebrow">RELATÓRIO DA IMPORTAÇÃO</p><h2>Importação concluída</h2><div class="stats"><div class="stat"><strong>${registered}</strong><span>resultado(s) cadastrado(s)</span></div><div class="stat"><strong>${created.length}</strong><span>aluno(s) novo(s) matriculado(s)${r.academicYear?' em '+esc(r.academicYear):''}</span></div></div>${created.length?`<div class="notice warning"><strong>Cada aluno tem uma senha diferente.</strong> Baixe a lista agora: por segurança, estas senhas não aparecem de novo depois que você sair desta página. A troca é obrigatória no primeiro acesso.</div><div class="table-wrap"><table><thead><tr><th>Nome completo</th><th>Login gerado</th><th>Senha provisória</th><th>Turma</th><th>Senha válida até</th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions">${button('Baixar lista de acessos','result-import-bulk-download','secondary')}</div>`:'<p>Nenhum aluno novo foi cadastrado nesta importação.</p>'}${review?`<div class="notice warning"><strong>Para revisão:</strong><ul>${review}</ul></div>`:''}${resultImportNoClassHtml(created)}</section>`;
 }
 
 acts['result-import-bulk-create']=async()=>{
@@ -172,7 +173,7 @@ acts['result-import-bulk-download']=()=>{
  if(!rows.length)throw new Error('Nenhum aluno novo foi cadastrado.');
  csv('Acessos_novos_alunos.csv',[
   ['Nome completo','Login','Senha provisória','Turma','Troca obrigatória no primeiro acesso','Senha válida até'],
-  ...rows.map(x=>[x.name,x.username,report.password||resultImportBulkPassword,x.turma||x.groupInFile||'','SIM',resultImportUntilLabel(x)])
+  ...rows.map(x=>[x.name,x.username,x.password||'',x.turma||x.groupInFile||'','SIM',resultImportUntilLabel(x)])
  ]);
 };
 
@@ -271,7 +272,7 @@ acts['result-import-confirm']=async el=>{
  const before=resultImportLastSummary;
  await resultImportConfirmBeforeAuto(el);
  if(resultImportLastSummary&&resultImportLastSummary!==before){
-  resultImportReport={summary:resultImportLastSummary,created:created?.created||[],conflicts:created?.conflicts||[],password:created?.password||'',academicYear:created?.academicYear||''};
+  resultImportReport={summary:resultImportLastSummary,created:created?.created||[],conflicts:created?.conflicts||[],academicYear:created?.academicYear||''};
   resultImportBulkResult=null;
   render();window.scrollTo(0,0);
  }

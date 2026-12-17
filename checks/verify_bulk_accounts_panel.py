@@ -34,7 +34,7 @@ def main():
     require('/static/bulk_accounts_panel.js?v=' in html, 'Bulk account panel script is missing from app.html.')
     require("'bulk_accounts_panel.js':'application/javascript; charset=utf-8'" in webapp, 'Bulk account panel MIME entry is missing.')
     require('MEU CRONOGRAMA: PAINEL DE CONTAS EM LOTE' in css, 'Bulk account panel CSS was not added.')
-    print('MEUCRONOGRAMA_BULK_ACCOUNTS_PANEL_CHECK_OK: panel placement, standard password notice and progress stages passed.', flush=True)
+    print('MEUCRONOGRAMA_BULK_ACCOUNTS_PANEL_CHECK_OK: panel placement, own password notice and progress stages passed.', flush=True)
 
 
 if __name__ == '__main__':

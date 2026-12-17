@@ -39,8 +39,8 @@ class HTTPError(Exception):
     def __init__(self,status,message): self.status,self.message=status,message
 
 def encode(data):return json.dumps(data,ensure_ascii=False,separators=(',',':'),allow_nan=False)
-def password_hash(password):
-    salt=secrets.token_hex(16);rounds=600000
+def password_hash(password,rounds=600000):
+    salt=secrets.token_hex(16)
     return f'pbkdf2_sha256${rounds}${salt}$'+hashlib.pbkdf2_hmac('sha256',password.encode(),salt.encode(),rounds).hex()
 def password_ok(password,stored):
     try:
@@ -49,6 +49,14 @@ def password_ok(password,stored):
         got=hashlib.pbkdf2_hmac('sha256',password.encode(),salt.encode(),int(rounds)).hex()
         return hmac.compare_digest(got,wanted)
     except (ValueError,TypeError):return False
+
+# v3.45.0: cada aluno recebe uma senha provisória sorteada. Começa por letra (o Excel não a lê como número ou data)
+# e não usa letras parecidas (i, l, o, 0, 1). O hash usa menos repetições porque a senha já é aleatória e vale
+# poucos dias; assim um lote de 25 alunos cabe no tempo do servidor. A senha escolhida pelo aluno usa 600 mil.
+PROVISIONAL_LETTERS='abcdefghjkmnpqrstuvwxyz'
+PROVISIONAL_ROUNDS=100000
+def random_password():
+    return secrets.choice(PROVISIONAL_LETTERS)+''.join(secrets.choice(PROVISIONAL_LETTERS+'23456789')for _ in range(9))
 
 def valid_password(value):
     if not isinstance(value,str) or not 8<=len(value)<=128:raise ValueError('A senha precisa ter de 8 a 128 caracteres.')
@@ -158,7 +166,7 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
     """Cadastra os alunos da importação de resultados que ainda não estão no ano vigente (v3.20.0).
 
     Cada aluno novo recebe o login primeironome.ultimonomeN (N = número sequencial do aluno),
-    a senha provisória padrão (qivestibulares + ano vigente), a matrícula no ano vigente e a
+    uma senha provisória só dele (v3.45.0), a matrícula no ano vigente e a
     turma informada no arquivo. Se houver exatamente um cadastro do ano anterior com o mesmo
     nome, os resultados dele passam a compor a média do ano anterior do aluno novo.
     """
@@ -177,8 +185,6 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
     if chosen != year:
         raise ValueError(f'O cadastro automático matricula alunos só no ano letivo vigente ({year}). '
                          f'Estes resultados foram vinculados a {chosen}: cadastre os alunos antes ou escolha {year}.')
-    password = SCHOOL_YEAR.default_password(app, c)
-    password_digest = password_hash(password)
     by_year = SCHOOL_YEAR.enrolled_years(app, c)
     lookup, _by_id = _student_class_registry(app, c)
 
@@ -235,6 +241,7 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
             continue
 
         target_id = P.uid()
+        password = random_password()
         login = SCHOOL_YEAR.numbered_login(name, SCHOOL_YEAR.student_number(app, c, target_id))
         if login in used_logins:
             conflicts.append({'name': name, 'reason': f'O login {login} já está em uso.'})
@@ -244,7 +251,7 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
             c,
             'INSERT INTO hmay_users(id,username,name,password,role,active,must_change,created_at) '
             'VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING',
-            (target_id, login, name, password_digest, 'aluno', 1, 1, stamp),
+            (target_id, login, name, password_hash(password, PROVISIONAL_ROUNDS), 'aluno', 1, 1, stamp),
         )
         if inserted.rowcount != 1:
             conflicts.append({'name': name, 'reason': f'O login {login} passou a ser utilizado por outra conta.'})
@@ -253,7 +260,8 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
         app.db.execute(c, 'INSERT INTO hmay_state(user_id,profile,version,updated_at) VALUES (?,?,?,?)',
                        (target_id, encode(P.default_profile(name, target_id)), 1, stamp))
         set_student_creation_year(app, c, user['id'], target_id)
-        app.event(c, user, target_id, 'account_created_bulk_results')
+        # Até a v3.44 o registro era LEGACY_BULK_EVENT: é por ele que exposed_password_students acha a senha antiga.
+        app.event(c, user, target_id, 'account_created_import')
         limit = PROVISIONAL.start(app, c, target_id, user.get('id'))
         turma = ''
         found_class = lookup.get(PERF.norm(student.get('group') or '')) if student.get('group') else None
@@ -268,7 +276,7 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
             HISTORY.link(app, c, user, target_id, year - 1, _bulk_row_value(previous[0], 'id'), '')
             linked = _bulk_row_value(previous[0], 'username')
         created.append({
-            'name': name, 'username': login, 'id': target_id, 'turma': turma,
+            'name': name, 'username': login, 'password': password, 'id': target_id, 'turma': turma,
             'groupInFile': str(student.get('group') or ''), 'linkedPrevious': linked,
             'expiresAt': limit, 'status': 'created',
         })
@@ -284,7 +292,6 @@ def bulk_create_student_accounts(app, c, user, students, provisional_password=No
         'conflicts': conflicts,
         'duplicateRows': duplicate_rows,
         'academicYear': year,
-        'password': password,
         'provisionalDays': SCHOOL_YEAR.provisional_days(app, c),
         'summary': {
             'rows': len(students),
@@ -655,7 +662,9 @@ def simple_student_preview(app, c, user, students):
             'classes': sorted({x['name'] for x in lookup.values()}, key=PERF.norm)}
 
 
-def simple_create_student_accounts(app, c, user, students, provisional_password):
+def simple_create_student_accounts(app, c, user, students):
+    """Aplica a lista. Cada aluno novo recebe uma senha própria (v3.45.0): a senha comum da turma não é mais aceita,
+    porque o login é previsível e um aluno conseguiria entrar na conta de outro."""
     if not isinstance(students, list) or not students:
         raise ValueError('Nenhum aluno para cadastrar.')
     if len(students) > 50:
@@ -666,9 +675,6 @@ def simple_create_student_accounts(app, c, user, students, provisional_password)
               'acao': str(s.get('acao') or s.get('action') or '')[:40]} for s in students if isinstance(s, dict)]
     preview = simple_student_preview(app, c, user, clean)
     year = preview['academicYear']
-    password_digest = None
-    if any(item['status'] == 'new' for item in preview['items']):
-        password_digest = password_hash(valid_password(provisional_password))
     count = int(app.db.execute(c, "SELECT COUNT(*) AS n FROM hmay_users WHERE role<>'deleted'").fetchone()['n'])
     created, linked, canceled, existing, conflicts = [], [], [], [], []
     created_ids = {}
@@ -685,12 +691,13 @@ def simple_create_student_accounts(app, c, user, students, provisional_password)
                 conflicts.append({'name': item['name'], 'reason': 'Limite de 10.000 contas atingido.'})
                 continue
             target_id = P.uid()
+            password = random_password()
             stamp = P.now().isoformat()
             inserted = app.db.execute(
                 c,
                 'INSERT INTO hmay_users(id,username,name,password,role,active,must_change,created_at) '
                 'VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING',
-                (target_id, item['login'], item['name'], password_digest, 'aluno', 1, 1, stamp),
+                (target_id, item['login'], item['name'], password_hash(password, PROVISIONAL_ROUNDS), 'aluno', 1, 1, stamp),
             )
             if inserted.rowcount != 1:
                 conflicts.append({'name': item['name'], 'reason': f'O login {item["login"]} passou a ser usado por outra conta.'})
@@ -699,14 +706,15 @@ def simple_create_student_accounts(app, c, user, students, provisional_password)
                            (target_id, encode(P.default_profile(item['name'], target_id)), 1, stamp))
             set_student_creation_year(app, c, user['id'], target_id)
             app.event(c, user, target_id, 'account_created_simple')
-            PROVISIONAL.start(app, c, target_id, user.get('id'))
+            limit = PROVISIONAL.start(app, c, target_id, user.get('id'))
             if item.get('classId'):
                 _student_class_set(app, c, target_id, item['classId'], item['turma'], True)
                 app.event(c, user, target_id, 'student_class_enrolled')
             created_ids[item['login']] = target_id
             # v3.24.0: um único cadastro do ano anterior com o mesmo nome é ligado na hora.
             auto = HISTORY.auto_link(app, c, user, target_id, item['name'], year)
-            created.append({'name': item['name'], 'username': item['login'], 'matricula': item['matricula'], 'id': target_id,
+            created.append({'name': item['name'], 'username': item['login'], 'password': password, 'expiresAt': limit,
+                            'matricula': item['matricula'], 'id': target_id,
                             'turma': item.get('turma', ''), 'linkedPrevious': auto['username'] if auto else None,
                             'historyCandidates': [] if auto else HISTORY.candidates(app, c, item['name'], year - 1)})
             count += 1
@@ -925,7 +933,7 @@ def school_year_route(app,c,user,path,method,data):
     if path=='/api/school-year' and method=='GET':
         result=SCHOOL_YEAR.new_year_status(app,c,user)
         result.update(viewYear=_academic_year_active(app,c,user['id']),years=SCHOOL_YEAR.years_with_data(app,c),
-                      provisionalDays=SCHOOL_YEAR.provisional_days(app,c),defaultPassword=SCHOOL_YEAR.default_password(app,c))
+                      provisionalDays=SCHOOL_YEAR.provisional_days(app,c))
         return result
     if method!='POST':raise ValueError('Use POST.')
     if path=='/api/school-year/request':return SCHOOL_YEAR.request_new_year(app,c,user,data.get('year'))
@@ -1088,15 +1096,45 @@ def inactive_students(app,c,user):
     rows=app.db.execute(c,"SELECT id,username,name FROM hmay_users WHERE role IN ('user','aluno') AND active=0 ORDER BY name,username").fetchall()
     return {'students':[{'id':r['id'],'username':r['username'],'name':r['name']} for r in rows]}
 
+def _issue_password(app,c,user,target_id):
+    password=random_password()
+    app.db.execute(c,'UPDATE hmay_users SET password=?,must_change=1 WHERE id=?',(password_hash(password,PROVISIONAL_ROUNDS),target_id))
+    app.db.execute(c,'DELETE FROM hmay_sessions WHERE user_id=?',(target_id,))
+    limit=PROVISIONAL.start(app,c,target_id,user['id'])
+    app.event(c,user,target_id,'student_password_generated')
+    return password,limit
+
+# === SENHA PADRÃO ANTIGA V3.45.0 ===
+# Até a v3.44 a importação dava a mesma senha a todos, e ela ficava visível nos arquivos públicos do site. Quem ainda
+# não entrou (must_change) continua com ela até a gestão gerar outra. Quem já trocou a senha não é afetado.
+LEGACY_BULK_EVENT='account_created_bulk_results'
+def exposed_password_students(app,c,user):
+    if user.get('role') not in ('master','coordenador'):raise PermissionError('Senhas provisórias reservadas à coordenação e ao Master.')
+    rows=app.db.execute(c,"""SELECT u.id,u.name,u.username,p.expires_at FROM hmay_users u LEFT JOIN hmay_provisional p ON p.user_id=u.id
+        WHERE u.active=1 AND u.must_change=1 AND u.role IN ('user','aluno')
+        AND u.id IN (SELECT target_id FROM hmay_events WHERE kind=?)
+        AND u.id NOT IN (SELECT target_id FROM hmay_events WHERE kind IN ('student_password_generated','password_reset','provisional_password_renewed'))
+        ORDER BY u.name,u.username""",(LEGACY_BULK_EVENT,)).fetchall()
+    # Senha vencida já é recusada no login: não está exposta.
+    rows=[r for r in rows if r['expires_at'] is None or int(r['expires_at'])>time.time()]
+    turmas=student_classes_by_user(app,c)
+    return [{'id':r['id'],'name':r['name'],'username':r['username'],'turma':', '.join(turmas.get(r['id'],[]))} for r in rows]
+
+def replace_exposed_passwords(app,c,user,data):
+    ids=data.get('ids')
+    if not isinstance(ids,list) or not 1<=len(ids)<=25:raise ValueError('Envie de 1 a 25 alunos por vez.')
+    pending={x['id']:x for x in exposed_password_students(app,c,user)}
+    out=[]
+    for target_id in dict.fromkeys(str(x) for x in ids):
+        if target_id in pending:
+            password,limit=_issue_password(app,c,user,target_id)
+            out.append({**pending[target_id],'password':password,'expiresAt':limit})
+    return {'ok':True,'students':out}
+
 def new_student_password(app,c,user,data):
     """Gera outra senha provisória; a anterior deixa de valer e as sessões do aluno são encerradas."""
     row=_managed_student(app,c,user,str(data.get('id') or ''))
-    alphabet='abcdefghjkmnpqrstuvwxyz23456789'
-    password=''.join(secrets.choice(alphabet) for _ in range(10))
-    app.db.execute(c,'UPDATE hmay_users SET password=?,must_change=1 WHERE id=?',(password_hash(password),row['id']))
-    app.db.execute(c,'DELETE FROM hmay_sessions WHERE user_id=?',(row['id'],))
-    limit=PROVISIONAL.start(app,c,row['id'],user['id'])
-    app.event(c,user,row['id'],'student_password_generated')
+    password,limit=_issue_password(app,c,user,row['id'])
     return {'ok':True,'name':row['name'],'username':row['username'],'password':password,
             'expiresAt':PROVISIONAL._display(limit),'days':SCHOOL_YEAR.provisional_days(app,c)}
 
@@ -1285,6 +1323,10 @@ class App:
                 if method!='POST':raise HTTPError(405,'Use POST.')
                 if path=='/api/accounts/student-active':return self.reply(start,200,set_student_active(self,c,user,data))
                 return self.reply(start,200,delete_student(self,c,user,data))
+            if path=='/api/accounts/exposed-passwords':
+                if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Área reservada à coordenação e ao Master.')
+                if method=='GET':return self.reply(start,200,dict(students=exposed_password_students(self,c,user)))
+                return self.reply(start,200,replace_exposed_passwords(self,c,user,data))
             if path=='/api/accounts/without-class':
                 if user['role'] not in ('master','coordenador'):raise HTTPError(403,'Área reservada à coordenação e ao Master.')
                 if method=='GET':return self.reply(start,200,students_without_class(self,c,user))
@@ -1344,7 +1386,7 @@ class App:
                 try:
                     offset = max(0, int(data.get('offset', 0) or 0))
                     raw_limit = data.get('limit')
-                    limit = len(all_students) if raw_limit in (None, '') else max(1, min(50, int(raw_limit)))
+                    limit = 25 if raw_limit in (None, '') else max(1, min(50, int(raw_limit)))
                 except (TypeError, ValueError):
                     raise ValueError('Intervalo do lote inválido.')
                 selected_students = all_students[offset:offset + limit]
@@ -1369,7 +1411,7 @@ class App:
                 if method!='POST':raise HTTPError(405,'Use o botão de cadastro de alunos.')
                 if path=='/api/accounts/simple-preview':
                     return self.reply(start,200,simple_student_preview(self,c,user,simple_student_rows(data)))
-                return self.reply(start,200,simple_create_student_accounts(self,c,user,data.get('students'),data.get('password')))
+                return self.reply(start,200,simple_create_student_accounts(self,c,user,data.get('students')))
             if path=='/api/academic-year':
                 if method!='GET':raise HTTPError(405,'Use consulta GET.')
                 target_id=query.get('user',[user['id']])[0]

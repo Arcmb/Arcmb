@@ -382,11 +382,6 @@ def set_provisional_days(app, c, user, days):
     return {'days': days}
 
 
-def default_password(app, c):
-    """Senha provisória padrão dos alunos criados pela importação de resultados."""
-    return f'qivestibulares{current_year(app, c)}'
-
-
 # --- Número sequencial do aluno (login primeironome.ultimonomeN) ---
 def student_number(app, c, user_id):
     schema(app, c)

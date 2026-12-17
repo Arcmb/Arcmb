@@ -5,7 +5,6 @@
 let simpleAccountsSource=null;   // {file,filename} ou {text}
 let simpleAccountsPreview=null;
 let simpleAccountsResult=null;
-let simpleAccountsPassword='';
 let simpleAccountsBusy=false;
 let simpleAccountsText='';
 let simpleAccountsStatus='';
@@ -33,7 +32,7 @@ function simpleAccountsResultHtml(){
  const s=r.summary||{};
  const conflicts=(r.conflicts||[]).slice(0,30).map(x=>`<li><strong>${esc(x.name)}</strong>: ${esc(x.reason)}</li>`).join('');
  const any=(r.created||[]).length+(r.linked||[]).length+(r.canceled||[]).length;
- return `<div class="notice ${s.conflicts?'warning':'success'}"><strong>${s.created||0} aluno(s) cadastrado(s); ${s.linked||0} vinculado(s) a nova turma; ${s.canceled||0} cancelamento(s); ${s.existing||0} sem mudança; ${s.conflicts||0} não aplicado(s).</strong>${conflicts?`<details><summary>Não aplicados</summary><ul>${conflicts}</ul></details>`:''}<div class="actions">${any?button((r.created||[]).length?'Baixar lista de acessos':'Baixar relatório','simple-accounts-download','primary'):''}${button('Enviar outra lista','simple-accounts-reset','secondary')}</div></div>`;
+ return `<div class="notice ${s.conflicts?'warning':'success'}"><strong>${s.created||0} aluno(s) cadastrado(s); ${s.linked||0} vinculado(s) a nova turma; ${s.canceled||0} cancelamento(s); ${s.existing||0} sem mudança; ${s.conflicts||0} não aplicado(s).</strong>${(r.created||[]).length?`<p>Cada aluno novo recebeu uma senha diferente. Baixe a lista agora: por segurança, estas senhas não aparecem de novo depois que você sair desta página.</p>`:''}${conflicts?`<details><summary>Não aplicados</summary><ul>${conflicts}</ul></details>`:''}<div class="actions">${any?button((r.created||[]).length?'Baixar lista de acessos':'Baixar relatório','simple-accounts-download','primary'):''}${button('Enviar outra lista','simple-accounts-reset','secondary')}</div></div>`;
 }
 
 function simpleAccountsPanel(){
@@ -43,7 +42,7 @@ function simpleAccountsPanel(){
  const toApply=simpleAccountsPending(p);
  const fileName=simpleAccountsSource?.filename||'';
  const status=simpleAccountsStatus?`<p class="bulk-account-status ${simpleAccountsStatusKind}" role="status" aria-live="polite">${esc(simpleAccountsStatus)}</p>`:'';
- const passwordStep=toCreate?`<h3>2. Senha provisória</h3><label>Senha provisória comum para os novos alunos<div class="bulk-password-row"><input id="simple-accounts-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="De 8 a 128 caracteres"><button type="button" class="secondary" data-act="simple-accounts-toggle-password" aria-label="Mostrar senha provisória">Mostrar</button></div></label><p class="micro">Vale pelo prazo definido pela gestão em Visão geral. O aluno troca a senha no primeiro acesso.</p>`:'';
+ const passwordStep=toCreate?'<p class="micro">Cada aluno novo recebe uma <strong>senha provisória só dele</strong>. As senhas aparecem na lista de acessos, depois de aplicar. Valem pelo prazo definido pela gestão em Visão geral, e o aluno troca a dele no primeiro acesso.</p>':'';
  const createStep=p&&!simpleAccountsResult?`${passwordStep}<div class="actions">${button(simpleAccountsBusy?'Aplicando…':`Aplicar ${toApply} alteração(ões)`,'simple-accounts-create','primary',toApply&&!simpleAccountsBusy?'':'disabled')}</div>`:'';
  return `<section class="card simple-accounts-panel" data-simple-accounts-panel id="simple-accounts-panel"><h2>Cadastrar alunos (login e senha)</h2><p>Cria o acesso dos alunos ao site e os vincula às turmas, sem simulado nem relatório. Use uma planilha com as colunas <strong>Nome</strong>, <strong>Matrícula</strong>, <strong>Turma</strong> e <strong>Ação</strong>. O login é montado assim: <strong>primeironome.ultimonome.matricula</strong> (ex.: Ana Carolina Souza, matrícula 2024015 → <strong>ana.souza.2024015</strong>).</p><ul class="micro simple-acc-rules"><li><strong>Ação = Matrícula</strong> (ou vazia): aluno novo é cadastrado na turma; aluno já cadastrado em outra turma é vinculado também a esta; se já estiver nela, a linha é ignorada.</li><li>Aluno em 2 ou mais turmas: repita o aluno em uma linha para cada turma.</li><li><strong>Ação = Cancelamento</strong>: cancela a matrícula do aluno naquela turma (sem turma, cancela todas). O login continua ativo.</li><li>A turma precisa existir no Cadastro de turmas (nome oficial ou alias).</li></ul><h3>1. Lista de alunos</h3><div class="actions">${button('Baixar planilha modelo','simple-accounts-template','secondary')}</div><label>Planilha (.xlsx ou .csv)<input id="simple-accounts-file" type="file" accept=".xlsx,.csv"></label>${fileName?`<p class="micro">Arquivo: ${esc(fileName)}</p>`:''}<label>Ou cole a lista (um aluno por linha: Nome; Matrícula; Turma; Ação)<textarea id="simple-accounts-text" rows="5" placeholder="Ana Carolina Souza; 2024015; Qi Med 01; Matrícula&#10;Ana Carolina Souza; 2024015; Qi Med 02; Matrícula&#10;Bruno Lima; 2024016; Qi Med 01; Cancelamento">${esc(simpleAccountsText)}</textarea></label><div class="actions">${button(simpleAccountsBusy&&!p?'Conferindo…':'Conferir lista','simple-accounts-preview','secondary',simpleAccountsBusy?'disabled':'')}${p||simpleAccountsSource||simpleAccountsText?button('Limpar','simple-accounts-reset','secondary',simpleAccountsBusy?'disabled':''):''}</div>${status}<div id="simple-accounts-preview">${simpleAccountsResult?'':simpleAccountsPreviewHtml()}</div>${createStep}<div id="simple-accounts-result">${simpleAccountsResultHtml()}</div></section>`;
 }
@@ -70,12 +69,6 @@ function simpleAccountsRerender(){
 
 acts['simple-accounts-template']=()=>csv('Modelo_cadastro_alunos.csv',[['Nome','Matrícula','Turma','Ação'],['Ana Carolina Souza','2024015','Qi Med 01','Matrícula'],['Ana Carolina Souza','2024015','Qi Med 02','Matrícula'],['Bruno Lima','2024016','Qi Med 01','Cancelamento']]);
 
-acts['simple-accounts-toggle-password']=el=>{
- const field=document.getElementById('simple-accounts-password');if(!field)return;
- const show=field.type==='password';field.type=show?'text':'password';
- el.textContent=show?'Ocultar':'Mostrar';el.setAttribute('aria-label',show?'Ocultar senha provisória':'Mostrar senha provisória');
-};
-
 acts['simple-accounts-preview']=async()=>{
  const typed=(document.getElementById('simple-accounts-text')?.value||'').trim();
  simpleAccountsText=typed;
@@ -97,11 +90,9 @@ acts['simple-accounts-create']=async()=>{
  const items=(simpleAccountsPreview?.items||[]).filter(x=>['new','link','cancel'].includes(x.status));
  if(!items.length)throw new Error('Nada a alterar nesta lista.');
  const news=items.filter(x=>x.status==='new').length,links=items.filter(x=>x.status==='link').length,cancels=items.filter(x=>x.status==='cancel').length;
- const password=news?(document.getElementById('simple-accounts-password')?.value||''):'';
- if(news&&(password.length<8||password.length>128))throw new Error('A senha provisória deve ter de 8 a 128 caracteres.');
  const parts=[news?`cadastrar ${news} aluno(s) novo(s)`:'',links?`vincular ${links} a nova turma`:'',cancels?`cancelar ${cancels} matrícula(s)`:''].filter(Boolean).join(', ');
  if(!confirm(`Confirma: ${parts}?`))return;
- simpleAccountsBusy=true;simpleAccountsPassword=password;
+ simpleAccountsBusy=true;
  const total={created:[],linked:[],canceled:[],existing:[],conflicts:[],summary:{}};
  const sum=()=>({created:total.created.length,linked:total.linked.length,canceled:total.canceled.length,existing:total.existing.length,conflicts:total.conflicts.length});
  const showProgress=done=>{const el=document.querySelector('#simple-accounts-panel .bulk-account-status');if(el){el.textContent=`Aplicando… ${done}/${items.length}`;el.className='bulk-account-status';}};
@@ -110,13 +101,14 @@ acts['simple-accounts-create']=async()=>{
   for(let i=0;i<items.length;i+=25){
    showProgress(i);
    const chunk=items.slice(i,i+25).map(x=>({line:x.line,name:x.name,matricula:x.matricula,turma:x.turma||'',acao:x.action==='cancel'?'cancelamento':'matricula'}));
-   const part=await api('/api/accounts/simple-create',{students:chunk,password});
+   const part=await api('/api/accounts/simple-create',{students:chunk});
+   // v3.45.0: guarda as senhas antes de qualquer outra etapa; elas só vêm nesta resposta.
+   for(const key of ['created','linked','canceled','existing','conflicts'])total[key].push(...(part[key]||[]));
    for(const student of part.created||[]){
     if(!(student.historyCandidates||[]).length||typeof chooseHistory!=='function')continue;
     const history=await chooseHistory(student.name,part.historyYear,student.historyCandidates);
     if(history.historySource)await api('/api/history/link-profile',{target:student.id,...history});
    }
-   for(const key of ['created','linked','canceled','existing','conflicts'])total[key].push(...(part[key]||[]));
   }
   total.summary=sum();
   simpleAccountsResult=total;
@@ -134,19 +126,17 @@ acts['simple-accounts-create']=async()=>{
 
 acts['simple-accounts-download']=()=>{
  const r=simpleAccountsResult||{};
- const until=new Date(Date.now()+7*864e5).toLocaleDateString('pt-BR');
  const rows=[
-  ...(r.created||[]).map(x=>[x.name,x.matricula,x.turma||'','Cadastrado',x.username,simpleAccountsPassword,simpleAccountsPassword?until:'']),
+  ...(r.created||[]).map(x=>[x.name,x.matricula,x.turma||'','Cadastrado',x.username,x.password||'',x.expiresAt?new Date(x.expiresAt*1000).toLocaleString('pt-BR'):'']),
   ...(r.linked||[]).map(x=>[x.name,x.matricula,x.turma,'Vinculado à turma',x.username,'','']),
   ...(r.canceled||[]).map(x=>[x.name,x.matricula,x.turma,'Matrícula cancelada',x.username,'','']),
  ];
  if(!rows.length)throw new Error('Nenhuma alteração foi aplicada nesta lista.');
- if((r.created||[]).length&&!simpleAccountsPassword)throw new Error('A senha provisória não está mais disponível nesta sessão.');
  csv('Acessos_alunos.csv',[['Nome','Matrícula','Turma','Movimento','Login','Senha provisória','Válida até'],...rows]);
 };
 
 acts['simple-accounts-reset']=()=>{
- simpleAccountsSource=null;simpleAccountsPreview=null;simpleAccountsResult=null;simpleAccountsPassword='';simpleAccountsText='';simpleAccountsStatus='';simpleAccountsStatusKind='';simpleAccountsBusy=false;simpleAccountsRerender();
+ simpleAccountsSource=null;simpleAccountsPreview=null;simpleAccountsResult=null;simpleAccountsText='';simpleAccountsStatus='';simpleAccountsStatusKind='';simpleAccountsBusy=false;simpleAccountsRerender();
 };
 
 document.addEventListener('input',event=>{

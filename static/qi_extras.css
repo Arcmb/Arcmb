@@ -688,3 +688,7 @@ button.grid-event.fixed.fx-edit:hover,button.grid-event.fixed.fx-edit:focus-visi
 .nt-ask button:hover{border-color:#b65362}
 .nt-ask button.ag-primary{border:0;color:#fff}
 .nt-ask [data-ask=no]{color:#6e6c81;font-weight:500}
+
+/* v3.45.0: senha provisória de cada aluno nas listas de cadastro */
+td code.new-password,li code.new-password{font-size:14px;letter-spacing:.5px;white-space:nowrap}
+#exposed-panel .notice{margin:0}
