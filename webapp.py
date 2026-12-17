@@ -1265,6 +1265,12 @@ class App:
                 if parsed.netloc!=e.get('HTTP_HOST') or (not self.local and parsed.scheme!='https'):raise HTTPError(403,'Origem não autorizada.')
             if e.get('HTTP_SEC_FETCH_SITE')=='cross-site':raise HTTPError(403,'Origem não autorizada.')
         if path=='/login' and method=='GET':
+            # v3.46.1: favorito, atalho do celular ou endereço salvo em /login não pede a senha de quem já está conectado.
+            # /login?trocar=1 mostra a tela mesmo assim, para entrar com outra conta quando a atual não abre.
+            if cookies.get('hmay_session') and 'trocar' not in parse_qs(e.get('QUERY_STRING','')):
+                with self.db.connection()as c:
+                    logged=self.current_user(c,cookies)
+                    if logged and not PROVISIONAL.expired(self,c,logged):return self.reply(start,303,'','text/html; charset=utf-8',[('Location','/')])
             token=self.signed_login_token();return self.reply(start,200,self.login_page(csrf=token),'text/html; charset=utf-8',[self.cookie('hmay_login',token,3600)])
         if path=='/login' and method=='POST':
             data=self.body(e);cookie=cookies.get('hmay_login');token=data.get('csrf','')

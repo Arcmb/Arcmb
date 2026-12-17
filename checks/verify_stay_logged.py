@@ -80,7 +80,20 @@ def main():
         require(left(long) > SESSION_LONG - 60, 'Sessions opened before this version are extended too.')
         left(short, SESSION_SHORT - 600)
         require(short.request('/api/state')['status'] == 200 and not short.seen and left(short) <= SESSION_SHORT, 'Without the option, 12 hours and no renewal.')
+        # v3.46.1: abrir /login já conectado (favorito, atalho do celular) vai direto para o site.
+        left(long, 5 * DAY)
+        require(long.request('/login')['status'] == 303, 'Who is logged in does not see the login page again.')
+        require(long.request('/login?trocar=1')['status'] == 200, 'The form is still reachable to change the account.')
+        require(Phone(app, 'testserver').request('/login')['status'] == 200, 'A visitor sees the form.')
+        with app.db.connection(write=True) as c:  # senha provisória vencida: sem redirecionar, para não prender a pessoa
+            app.db.execute(c, 'UPDATE hmay_users SET must_change=1 WHERE id=?', (uid,))
+            app.db.execute(c, "INSERT INTO hmay_provisional(user_id,expires_at,set_by,set_at) VALUES (?,1,'x','x')", (uid,))
+        require(long.request('/login')['status'] == 200, 'An expired temporary password still reaches the login page.')
+        with app.db.connection(write=True) as c:
+            app.db.execute(c, 'UPDATE hmay_users SET must_change=0 WHERE id=?', (uid,))
+            app.db.execute(c, 'DELETE FROM hmay_provisional WHERE user_id=?', (uid,))
         left(long, -5)
+        require(long.request('/login')['status'] == 200, 'With the session expired, the form comes back.')
         require(long.request('/api/state')['status'] == 401, 'An expired session is refused, not renewed.')
 
         again = enter(app, 'aluno.st', 'AlunoTest991!', True)
@@ -124,6 +137,9 @@ def main():
 
     page = (ROOT / 'static' / 'login.html').read_text(encoding='utf-8')
     require('name="remember" value="1" checked> Manter conectado neste aparelho<' in page and 'desmarque' in page, 'The option starts on, with the shared computer warning.')
+    require('rel="manifest"' in page, 'A shortcut created at the login page opens the site, not the login.')
+    app_js = (ROOT / 'static' / 'app.js').read_text(encoding='utf-8')
+    require('Tentar de novo' in app_js and '/login?trocar=1' in app_js, 'A connection failure does not look like a logout.')
     print('MEUCRONOGRAMA_STAY_LOGGED_CHECK_OK: sessions last while used, short sessions and logout respected, real simultaneous use only.', flush=True)
 
 
