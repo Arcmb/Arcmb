@@ -47,7 +47,7 @@ acts['access-detail']=async el=>{
  const rows=d.sessions.length?`<div class="table-wrap"><table><thead><tr><th>Início</th><th>Último sinal</th><th>IP</th><th>Aparelho</th><th>Alerta</th></tr></thead><tbody>${d.sessions.map(s=>`<tr><td>${fmt(s.start)}</td><td>${fmt(s.last)}${s.online?' '+tag('Online','done'):''}</td><td>${esc(s.ip)}${s.lastIp&&s.lastIp!==s.ip?`<small class="ac-login">depois: ${esc(s.lastIp)}</small>`:''}</td><td>${esc(s.device)}</td><td>${s.simultaneous?tag('Simultâneo','warning'):'—'}</td></tr>`).join('')}</tbody></table></div>`:'<p>Sem sessões registradas desde a ativação dos registros de acesso.</p>';
  let dlg=document.getElementById('ac-dialog');
  if(!dlg){dlg=document.createElement('dialog');dlg.id='ac-dialog';dlg.className='dialog-wide ac-dialog';document.body.appendChild(dlg);}
- dlg.innerHTML=`<div class="dialog-head"><h2>Acessos de ${esc(d.user.name)}</h2><form method="dialog"><button class="secondary">Fechar</button></form></div><p class="micro">Login ${esc(d.user.username)} · ${d.days.length} dia(s) com acesso nos registros. Acesso simultâneo = duas sessões abertas ao mesmo tempo.</p>${rows}`;
+ dlg.innerHTML=`<div class="dialog-head"><h2>Acessos de ${esc(d.user.name)}</h2><form method="dialog"><button class="secondary">Fechar</button></form></div><p class="micro">Login ${esc(d.user.username)} · ${d.days.length} dia(s) com acesso nos registros. Acesso simultâneo = dois aparelhos usados no mesmo momento (até 5 minutos de diferença).</p>${rows}`;
  dlg.showModal();
 };
 acts['access-csv']=()=>{

@@ -33,6 +33,10 @@ EXAMS.analyse=AREA_WORKBOOK.analyse
 
 BASE=Path(__file__).resolve().parent
 MAX_BODY=5_000_000
+# v3.46.0: sem "Manter conectado", 12 horas. Com a opção, 60 dias contados do último uso (cobre as férias): quem usa
+# o site não volta a digitar a senha. Sair, trocar a senha ou inativar a conta encerram a sessão na hora.
+SESSION_SHORT=43200
+SESSION_LONG=60*86400
 LOG=logging.getLogger('meucronograma')
 
 class HTTPError(Exception):
@@ -1192,8 +1196,14 @@ class App:
         token=cookies.get('hmay_session')
         if not token:return None
         digest=hashlib.sha256(token.value.encode()).hexdigest()
-        row=self.db.execute(c,'SELECT u.*,s.csrf,s.token_hash FROM hmay_sessions s JOIN hmay_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.active=1',(digest,int(time.time()))).fetchone()
+        row=self.db.execute(c,'SELECT u.*,s.csrf,s.token_hash,s.expires FROM hmay_sessions s JOIN hmay_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.active=1',(digest,int(time.time()))).fetchone()
         return dict(row)if row else None
+    def renew_session(self,c,user,cookies):
+        """Renova a sessão longa no máximo uma vez por dia. Só a longa tem mais de 12 horas pela frente."""
+        stamp=int(time.time());left=int(user['expires'])-stamp
+        if left<=SESSION_SHORT or left>SESSION_LONG-86400:return None
+        self.db.execute(c,'UPDATE hmay_sessions SET expires=? WHERE token_hash=?',(stamp+SESSION_LONG,user['token_hash']))
+        return self.cookie('hmay_session',cookies['hmay_session'].value,SESSION_LONG)
     def user_public(self,u):return {k:u[k]for k in ('id','username','name','role','active','must_change')}
     def require_target(self,user,target,c=None):
         if user['role']=='master' or target==user['id']:return
@@ -1282,7 +1292,7 @@ class App:
                         for key,_ in keys:self.db.execute(c,'UPDATE hmay_attempts SET hits=hits+1 WHERE key=?',(key,))
                     else:
                         self.db.execute(c,'DELETE FROM hmay_attempts WHERE key=?',(keys[0][0],))
-                        token=secrets.token_urlsafe(40);csrf=secrets.token_urlsafe(32);age=1209600 if data.get('remember')else 43200
+                        token=secrets.token_urlsafe(40);csrf=secrets.token_urlsafe(32);age=SESSION_LONG if data.get('remember')else SESSION_SHORT
                         self.db.execute(c,'DELETE FROM hmay_sessions WHERE expires<?',(stamp,))
                         self.db.execute(c,'INSERT INTO hmay_sessions(token_hash,user_id,csrf,expires) VALUES (?,?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),user['id'],csrf,stamp+age));new_session=(token,age)
                         self.event(c,user,user['id'],'login')
@@ -1296,6 +1306,10 @@ class App:
             if not user:
                 if path.startswith('/api/'):raise HTTPError(401,'Sua sessão expirou. Entre novamente antes de salvar.')
                 return self.reply(start,303,'','text/html; charset=utf-8',[('Location','/login')])
+            renewed=None if path=='/api/logout' else self.renew_session(c,user,cookies)
+            if renewed:
+                plain=start
+                def start(status,headers):plain(status,headers+[renewed])
             if path=='/' and method=='GET':return self.reply(start,200,(BASE/'static/app.html').read_text(),'text/html; charset=utf-8')
             data=self.body(e)if method=='POST'else{}
             if method=='POST' and not hmac.compare_digest(str(e.get('HTTP_X_CSRF_TOKEN','')),user['csrf']):raise HTTPError(403,'Token de segurança inválido. Atualize a página.')
