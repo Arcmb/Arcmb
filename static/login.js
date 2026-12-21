@@ -1,0 +1,1 @@
+document.getElementById('show-password').addEventListener('click',()=>{const p=document.getElementById('login-password');p.type=p.type==='password'?'text':'password';const b=document.getElementById('show-password');b.textContent=p.type==='password'?'Mostrar':'Ocultar';b.setAttribute('aria-pressed',String(p.type!=='password'));});
